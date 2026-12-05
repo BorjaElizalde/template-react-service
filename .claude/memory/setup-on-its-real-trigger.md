@@ -14,4 +14,4 @@ Setup that a clone needs, such as installing its commit hooks, runs by itself on
 
 The issue itself had asked for a gate check that fails in a clone with no hooks, so an issue can ask for this shape too.
 
-**How to apply:** For each setup step, find the event that creates the need, and attach the step to what already runs at that event. Example, real, in this template's `react.mk`: the hook file is a prerequisite of `make claude`, so make installs the hooks only while they are missing. Add no target and no check whose fix is a command, and put no setup in the gate or in anything CI runs. Related: [[readme-consumer-only]].
+**How to apply:** For each setup step, find the event that creates the need, and attach the step to what already runs at that event. Example, real, in this template's `react.mk`: the install of the hooks is a prerequisite of `make claude`, so make installs them at each start. Add no target and no check whose fix is a command, and put no setup in the gate or in anything CI runs. Related: [[readme-consumer-only]].
