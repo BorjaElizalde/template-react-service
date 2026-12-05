@@ -1,0 +1,134 @@
+# template-react-service
+
+A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a React
+service. Each release bundles the Claude Code harness of `template-agentic` and adds the React
+layer: the React and TypeScript rules and practice checks, a Prettier format hook, `make gate`,
+which CI runs, commit hooks, and the ESLint, TypeScript, Prettier, knip and jscpd settings every
+React service shares.
+
+## Set up the machine
+
+Set up each machine once, before the first copy. Windows works through WSL2 only.
+
+On a Mac, install [Homebrew](https://brew.sh), which also installs Apple's command line tools with
+git and make, then:
+
+```bash
+brew install jq gh tmux
+```
+
+On Windows, install WSL2 with Ubuntu from a PowerShell run as administrator, then restart:
+
+```powershell
+wsl --install
+```
+
+On Ubuntu, or in WSL2's Ubuntu, install these, with tmux 3.2 or later, then gh from
+[GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md#debian):
+Ubuntu's own `gh` package is too old.
+
+```bash
+sudo apt update && sudo apt install -y git make jq tmux
+```
+
+In WSL2, keep repositories in the Linux home folder, such as `~/projects`: under `/mnt/c` every
+tool is slow. Keep Windows awake while sessions run: in Settings > System > Power & battery >
+Screen, sleep & hibernate timeouts, set it never to sleep when plugged in, or use
+[PowerToys Awake](https://learn.microsoft.com/windows/powertoys/awake).
+
+Then, on every machine, install [Node.js 24](https://nodejs.org/en/download), which brings npm,
+then uv and Claude Code. Give git your name and email, and sign in to GitHub:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+curl -fsSL https://claude.ai/install.sh | bash
+git config --global user.name "Your Name"
+git config --global user.email you@example.com
+gh auth login
+```
+
+## Apply and update
+
+Apply this template alone, never `template-agentic` beside it. Copy the newest release, then update
+to each new one:
+
+```bash
+uvx copier copy https://github.com/BorjaElizalde/template-react-service.git .
+uvx copier update -a .copier-answers.react-service.yaml
+```
+
+With Renovate, each release comes as an update PR.
+
+The template brings the checks, not the app. The checks expect a Vite app with its code in `src/`
+and its tests in `tests/`: `src/app/` and `src/main.tsx` start the app, `src/features/` holds the
+features, and `src/shared/` holds what two or more of them use. The first `make gate` writes
+`package-lock.json`: commit it.
+
+The template writes these files once and never updates them, so they are the project's: `Makefile`,
+`package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
+`renovate.json`, `.claude/memory/MEMORY.md` and `.claude/settings.project.json`. A first copy keeps
+the ones the repository already has. Merge the template's copy into each, from `template/` at the
+release's tag. Then delete each target, setting and rule that the template already defines. Do the
+same when an update brings a target the `Makefile` already has. A first copy writes the template's
+`.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave
+out those it already runs.
+
+Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
+default branch:
+
+```bash
+git push origin main main:staging main:develop
+gh repo edit --default-branch develop
+```
+
+## Run the sessions
+
+Start the main session with `make claude` in the repository. It runs in the repository's own tmux,
+and each task's session runs in another window of it. Press `Ctrl-b`, then `w` to pick any window
+from a list, or `n` and `p` for the next and the previous one.
+
+In a git submodule of a parent repository that holds `.claude/workspace.conf`, the sessions run in
+the parent's tmux instead, which every submodule of the parent shares. Each window's name there
+ends with its repository's folder.
+
+Closing the terminal stops no session: `make claude` in the repository brings them back. On WSL2,
+if they stop anyway, set `instanceIdleTimeout=-1` under `[general]` in `%UserProfile%\.wslconfig`.
+If the main session exits while task windows remain, open a window with `Ctrl-b`, then `c`, and
+run `make claude` in the repository.
+
+## Extend
+
+Apart from the files it writes once and the project's hooks in `.pre-commit-config.yaml`, every file
+the template writes is the template's: change it there, not in the project. A file the project adds
+under a name the template doesn't use is the project's, and an update keeps it.
+
+- **ESLint**: the project's entries go in `eslint.config.js`, after `...base`. An entry that sets
+  `no-restricted-syntax`, `no-restricted-properties` or `no-restricted-imports` replaces the
+  template's list, so start it from the list `eslint.base.js` exports: `restrictedSyntax`,
+  `restrictedProperties` or `restrictedImports`. `react-service/no-literal-string` is off until
+  the project turns it on, for the folders whose copy is in a messages catalog.
+- **TypeScript**, **knip** and **Vitest**: their settings go in `tsconfig.json`, `knip.js` and
+  `vitest.config.ts`.
+- **Prettier**: a file it must leave as written goes in `.prettierignore`, with the reason the
+  rules in `.claude/rules/` ask for.
+- **jscpd**: a copy that must stay goes between `// jscpd:ignore-start` and `// jscpd:ignore-end`,
+  with the reason the rules in `.claude/rules/` ask for.
+- **gitleaks**: a finding that holds no secret goes in `.gitleaksignore` as the fingerprint gitleaks
+  prints, with the reason the rules in `.claude/rules/` ask for.
+- **Dependencies**, in `package.json`: the project's, with the versions of the template's tools.
+  Renovate updates them in the project.
+- **The gate**, in the `Makefile`: add a check as one more prerequisite, `gate: my-check`, without
+  redefining `gate`. When the check reads a file that a pattern of the `gate_paths_ignore` answer
+  matches, take that pattern off: answer the question again on `uvx copier update`.
+- **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
+- **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
+  `.claude/rules/`. The main session and each task session load them. A step of the project's own
+  in the task flow, such as one more reviewer, is an agent and a rule without `paths:` that tells a
+  task session when to run it.
+- **`CLAUDE.md`**: the project's. The template writes none.
+- **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks
+  add to the template's. `make claude` and the task sessions load it. A session started with plain
+  `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values. A
+  hook that must run in every session, however it starts, goes in a plugin of the project's own: a
+  folder under `.claude/skills/` with `.claude-plugin/plugin.json` and `hooks/hooks.json`.
+- **Practice checks**: a project can't add its own yet. Ask for it in the template.

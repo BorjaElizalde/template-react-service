@@ -1,0 +1,27 @@
+---
+paths:
+  - "tests/**"
+  - "e2e/**"
+---
+
+# Testing conventions
+
+- A test checks what a user experiences: rendered text, roles and interactions. It never checks
+  an implementation detail, such as the shape of state, an internal call or a CSS class
+- A test is worth its upkeep only when it protects behavior a consumer sees, or a public
+  technical contract, and no other test already covers it. Drive the contract through its public
+  boundary
+- A test must survive a refactor that changes no behavior. An assertion that can fail while every
+  consumer sees the same behavior is tied to the implementation
+- A bug fix comes with a test that fails without the fix, and that asserts the failure the user
+  saw, never a stand-in for it. A made-up example: a test that checks a card's box is in the
+  viewport passes while the card's body renders at zero height
+- Never mock an internal function, hook or module. A Vitest test that needs the API calls the
+  real backend, which `tests/globalSetup.ts` starts with seed data, and asserts against that data
+- Only a Playwright end-to-end spec stubs the API, and only with `page.route`: `e2e/fixtures.ts`
+  owns the shared routes, and a spec may add the routes its scenario needs in its own body
+- A fixture holds only what the scenario needs. Use the seed data: do not invent a value that
+  looks real only to keep an assertion
+- Find an element by its role or its label, as a user does, never by a test ID
+- `tests/` mirrors the structure of `src/` and stays outside it
+- Import `describe`, `it` and `expect` from `vitest`: ESLint knows no test globals
