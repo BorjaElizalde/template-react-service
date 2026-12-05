@@ -72,7 +72,9 @@ the ones the repository already has. Merge the template's copy into each, from `
 release's tag. Then delete each target, setting and rule that the template already defines. Do the
 same when an update brings a target the `Makefile` already has. A first copy writes the template's
 `.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave
-out those it already runs.
+out those it already runs. Move the hooks of a tool that sets `core.hooksPath`, such as husky,
+there too, then remove the tool and unset `core.hooksPath` in each clone, since `make claude` stops
+while it is set.
 
 Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
 default branch, and turn on Dependabot alerts, which report each dependency with a known
@@ -97,7 +99,8 @@ ends with its repository's folder.
 Closing the terminal stops no session: `make claude` in the repository brings them back. On WSL2,
 if they stop anyway, set `instanceIdleTimeout=-1` under `[general]` in `%UserProfile%\.wslconfig`.
 If the main session exits while task windows remain, open a window with `Ctrl-b`, then `c`, and
-run `make claude` in the repository.
+run `make claude` in the repository. If a commit fails with `` `pre-commit` not found ``, run
+`make claude` in the repository: it installs the commit hooks again.
 
 ## Extend
 

@@ -3,20 +3,20 @@
 # The include is here, not in the project's Makefile, which an update never changes.
 include .claude/agentic.mk
 
-# The clone's commit hook, which its worktrees share; empty outside git.
-COMMIT_HOOK := $(shell git rev-parse --git-path hooks/pre-commit 2>/dev/null)
 BIN := node_modules/.bin
 # npm writes this file last in each install, so it is newer than the manifests it installed.
 INSTALLED := node_modules/.package-lock.json
 
-.PHONY: lint lint-check typecheck dead-code placement duplication test gate
+.PHONY: commit-hooks lint lint-check typecheck dead-code placement duplication test gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
-# Mend's Renovate app never passes --trust.
-$(COMMIT_HOOK):
+# Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
+# uv's cache may drop, so each start installs it again. pre-commit refuses while core.hooksPath is
+# set, as husky sets it.
+commit-hooks:
 	uvx --quiet pre-commit install
 
-claude: $(COMMIT_HOOK)
+claude: commit-hooks
 
 package-lock.json:
 	npm install --package-lock-only

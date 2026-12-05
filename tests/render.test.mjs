@@ -448,20 +448,23 @@ function decisionOnAWrite(checkout, file, content) {
 }
 
 async function checkMakeClaude(t, out, project) {
-  // Stand-ins for claude and tmux let make claude run here without starting either.
+  // Stand-ins for claude and tmux let make claude run here without starting either. Each prints
+  // that a session started, the last thing make claude does.
+  const started = 'a session started';
   const standIns = join(out, 'stand-ins');
   mkdirSync(standIns);
   for (const tool of ['claude', 'tmux']) {
-    writeFileSync(join(standIns, tool), '#!/bin/sh\n');
+    writeFileSync(join(standIns, tool), `#!/bin/sh\necho '${started}'\n`);
     chmodSync(join(standIns, tool), 0o755);
   }
+  const env = { ...process.env, PATH: `${standIns}:${process.env.PATH}` };
   const hook = join(project, '.git/hooks/pre-commit');
   await t.test('make claude installs the commit hooks in a clone that has none', () => {
-    assertInstallsHooks(hook, project, standIns);
+    assertInstallsHooks(hook, project, env);
   });
   await t.test("make claude in a worktree installs the clone's commit hooks", () => {
     withWorktree(project, join(out, 'worktree'), (checkout) => {
-      assertInstallsHooks(hook, checkout, standIns);
+      assertInstallsHooks(hook, checkout, env);
     });
   });
   // A submodule is a fresh clone, with its git data in the parent's .git.
@@ -470,13 +473,41 @@ async function checkMakeClaude(t, out, project) {
   git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', project, 'frontend');
   const submoduleHook = join(parent, '.git/modules/frontend/hooks/pre-commit');
   await t.test('make claude in a fresh clone of a submodule installs its commit hooks', () => {
-    assertInstallsHooks(submoduleHook, join(parent, 'frontend'), standIns);
+    assertInstallsHooks(submoduleHook, join(parent, 'frontend'), env);
   });
+  // The hook runs the Python of the uvx environment that installed it, in the cache uv was given.
+  // uv cache clean empties that cache, so this test gives uv a cache of its own.
+  await t.test(
+    "make claude installs the commit hooks again once uv's cache has lost pre-commit",
+    () => {
+      const ownCache = { ...env, UV_CACHE_DIR: join(out, 'uv-cache') };
+      assertInstallsHooks(hook, project, ownCache);
+      run('uv', ['cache', 'clean', '--quiet'], { env: ownCache });
+      assertPasses('make', ['-s', '-C', project, 'claude'], { env: ownCache });
+      assertPasses('git', ['-C', project, 'hook', 'run', 'pre-commit'], { env: ownCache });
+    },
+  );
+  // husky points core.hooksPath at a folder of its own, where git then looks for every hook.
+  await t.test(
+    "while core.hooksPath is set, make claude fails with pre-commit's refusal and starts no session",
+    () => {
+      withFiles(project, { '.husky/_/pre-commit': '#!/bin/sh\n' }, () => {
+        git(project, 'config', 'core.hooksPath', '.husky/_');
+        try {
+          const { ok, output } = outcome('make', ['-s', '-C', project, 'claude'], { env });
+          assert.ok(!ok, output);
+          assert.ok(output.includes('core.hooksPath'), output);
+          assert.ok(!output.includes(started), output);
+        } finally {
+          git(project, 'config', '--unset', 'core.hooksPath');
+        }
+      });
+    },
+  );
 }
 
-function assertInstallsHooks(hook, checkout, standIns) {
+function assertInstallsHooks(hook, checkout, env) {
   rmSync(hook, { force: true });
-  const env = { ...process.env, PATH: `${standIns}:${process.env.PATH}` };
   assertPasses('make', ['-s', '-C', checkout, 'claude'], { env });
   assert.ok(readFileSync(hook, 'utf8').includes('pre-commit'));
 }
