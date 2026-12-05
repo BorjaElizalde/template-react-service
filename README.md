@@ -61,8 +61,9 @@ With Renovate, each release comes as an update PR.
 
 The template brings the checks, not the app. The checks expect a Vite app with its code in `src/`
 and its tests in `tests/`: `src/app/` and `src/main.tsx` start the app, `src/features/` holds the
-features, and `src/shared/` holds what two or more of them use. The first `make gate` writes
-`package-lock.json`: commit it.
+features, and `src/shared/` holds what two or more of them use. The first install of the
+dependencies writes `package-lock.json`, whether `make gate`, a commit or a Claude session runs it:
+commit it.
 
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
