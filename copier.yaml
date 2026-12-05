@@ -1,0 +1,32 @@
+# template-agentic's settings and questions, which a release tag bundles and no branch holds.
+# Copier joins the two documents' _exclude, _jinja_extensions, _secret_questions and
+# _skip_if_exists lists; for any other setting or question both name, this one wins.
+!include agentic/copier.yaml
+---
+_subdirectory: template
+_answers_file: .copier-answers.react-service.yaml
+
+# Seeded once, then project-owned: updates skip them, and a first copy keeps an existing file.
+_skip_if_exists:
+  - .gitignore
+  - Makefile
+  - package.json
+  - tsconfig.json
+  - eslint.config.js
+  - knip.js
+  - vitest.config.ts
+
+package_name:
+  type: str
+  help: The application's npm package name (e.g. web-app)
+  # Copier reads the !include a branch lacks as empty, so the first clause stops a copy of a branch.
+  # _copier_answers holds only answers to questions, so a branch's --data issues_repo is not in it.
+  validator: >-
+    {% if 'issues_repo' not in _copier_answers %}Copy a release tag: a branch holds no template-agentic, which a release bundles{% elif not package_name or package_name | lower != package_name or ' ' in package_name or '/' in package_name or package_name[0] in '._' %}Give the package name in lowercase, with no space or slash, and no leading dot or underscore{% endif %}
+
+# Copier takes this question whole, so it repeats template-agentic's type and help.
+gate_paths_ignore:
+  type: yaml
+  help: The files that no check reads, each GitHub paths-ignore pattern mapped to its reason. A PR that changes only these files gets no Gate run. Leave it empty where a ruleset requires the gate.
+  default:
+    ".claude/*/**": the harness; updates gate it. Tried .claude/**, but make reads agentic.mk.

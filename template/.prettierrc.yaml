@@ -1,0 +1,8 @@
+# From the react-service template: change the template, not this copy.
+# The format every React service shares, which make gate checks and the format hook applies.
+printWidth: 100
+singleQuote: true
+jsxSingleQuote: true
+trailingComma: all
+semi: true
+tabWidth: 2
