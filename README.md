@@ -108,8 +108,10 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **ESLint**: the project's entries go in `eslint.config.js`, after `...base`. An entry that sets
   `no-restricted-syntax`, `no-restricted-properties` or `no-restricted-imports` replaces the
   template's list, so start it from the list `eslint.base.js` exports: `restrictedSyntax`,
-  `restrictedProperties` or `restrictedImports`. `react-service/no-literal-string` is off until
-  the project turns it on, for the folders whose copy is in a messages catalog.
+  `restrictedProperties` or `restrictedImports`. These lists and the base's other rules for the
+  app, such as the React rules and `no-console`, reach only `src/` and `tests/`, so an entry that
+  sets one of them gives `files: ['src/**', 'tests/**']`. `react-service/no-literal-string` is off
+  until the project turns it on, for the folders whose copy is in a messages catalog.
 - **TypeScript**, **knip** and **Vitest**: their settings go in `tsconfig.json`, `knip.js` and
   `vitest.config.ts`.
 - **Prettier**: a file it must leave as written goes in `.prettierignore`, with the reason the
