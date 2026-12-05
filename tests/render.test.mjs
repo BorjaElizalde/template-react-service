@@ -370,11 +370,29 @@ async function checkThePracticesGuard(t, out, project) {
     "in a worktree with no node_modules, the guard reads with the main checkout's",
     () => {
       withWorktree(project, join(out, 'guarded'), (checkout) => {
-        assert.ok(!existsSync(join(checkout, 'node_modules')));
         assert.equal(decisionOnAWrite(checkout, 'src/app/skip.ts', skip), 'deny');
+        assert.ok(!existsSync(join(checkout, 'node_modules')));
       });
     },
   );
+  // A clone of the project, with the lockfile a project commits, is its own main checkout: no
+  // checkout it reaches has node_modules.
+  const clone = join(out, 'cloned');
+  git(out, 'clone', '--quiet', project, clone);
+  cpSync(join(project, 'package-lock.json'), join(clone, 'package-lock.json'));
+  await t.test(
+    'in a clone with no node_modules, the guard checks a Makefile without installing them',
+    () => {
+      const makefile = readFileSync(join(clone, 'Makefile'), 'utf8');
+      const loosened = `${makefile}\nlint-check:\n\t-$(BIN)/eslint . || true\n`;
+      assert.equal(decisionOnAWrite(clone, 'Makefile', loosened), 'deny');
+      assert.ok(!existsSync(join(clone, 'node_modules')));
+    },
+  );
+  await t.test('in a clone with no node_modules, the guard installs them to check a script', () => {
+    assert.equal(decisionOnAWrite(clone, 'src/app/skip.ts', skip), 'deny');
+    assert.ok(existsSync(join(clone, 'node_modules/.package-lock.json')));
+  });
 }
 
 // The answer of the guard settings.json runs before a Write, as Claude Code runs it.

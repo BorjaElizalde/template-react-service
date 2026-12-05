@@ -1,19 +1,24 @@
 // From the react-service template: change the template, not this copy.
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
-// The project's own typescript: this checkout's, else the one NODE_PATH names.
-export const ts = createRequire(import.meta.url)('typescript');
+const require = createRequire(import.meta.url);
+const CHECKOUT = new URL('../../../..', import.meta.url);
+
+// The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
+// so a checkout with no node_modules still checks every other file.
+export let ts;
 
 const SCRIPT_KINDS = {
-  ts: ts.ScriptKind.TS,
-  mts: ts.ScriptKind.TS,
-  cts: ts.ScriptKind.TS,
-  tsx: ts.ScriptKind.TSX,
-  jsx: ts.ScriptKind.JSX,
-  js: ts.ScriptKind.JS,
-  mjs: ts.ScriptKind.JS,
-  cjs: ts.ScriptKind.JS,
-  json: ts.ScriptKind.JSON,
+  ts: 'TS',
+  mts: 'TS',
+  cts: 'TS',
+  tsx: 'TSX',
+  jsx: 'JSX',
+  js: 'JS',
+  mjs: 'JS',
+  cjs: 'JS',
+  json: 'JSON',
 };
 
 // A comment that tells a tool something, rather than a reader.
@@ -30,9 +35,24 @@ function comment(text, body, start, end, alone) {
 // The syntax tree and comments of a script, or of JSON as tsconfig.json holds it, with comments;
 // null when the file does not parse.
 export function parse(rel, lines) {
-  const kind = SCRIPT_KINDS[rel.split('.').pop()];
+  ts ??= typescript();
+  const kind = ts.ScriptKind[SCRIPT_KINDS[rel.split('.').pop()]];
   const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true, kind);
   return file.parseDiagnostics.length > 0 ? null : { file, comments: commentsOf(file) };
+}
+
+// This checkout's, else the one NODE_PATH names, else this checkout's after the install that its
+// first commit runs. The guard reads the checks' stdout, so make's goes nowhere.
+function typescript() {
+  try {
+    return require('typescript');
+  } catch {
+    execFileSync('make', ['--silent', 'node_modules/.package-lock.json'], {
+      cwd: CHECKOUT,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    return require('typescript');
+  }
 }
 
 function commentsOf(file) {
