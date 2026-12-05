@@ -281,6 +281,11 @@ async function checkANewProjectsGate(t, project) {
   await t.test('a new project passes make gate', () => {
     assertPasses('make', ['-s', '-C', project, 'gate']);
   });
+  // A registry out of reach stands for any input outside the commit, such as today's advisories.
+  await t.test('once installed, make gate passes with the registry out of reach', () => {
+    const offline = { ...process.env, npm_config_registry: 'http://127.0.0.1:9/' };
+    assertPasses('make', ['-s', '-C', project, 'gate'], { env: offline });
+  });
   await t.test(
     "this repository's scripts and settings have the format of a project's Prettier settings",
     () => {

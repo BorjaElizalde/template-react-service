@@ -4,7 +4,7 @@ import { commentOn, commentsAbove, lineOf, ts } from './source.mjs';
 
 // The flags that make a checker pass whatever it finds.
 const PASS_FLAGS = /--no-exit-code|--passWithNoTests|--exit-?code[ =]0/i;
-const CHECKER = /eslint|prettier|\btsc\b|knip|jscpd|vitest|npm audit|placement-audit/;
+const CHECKER = /eslint|prettier|\btsc\b|knip|jscpd|vitest|placement-audit/;
 const HOOK_FILTER = /^\s*(exclude|files):/i;
 const HOOK_SKIP = new RegExp(`stages:.*manual|\\|\\|\\s*true|${PASS_FLAGS.source}`, 'i');
 // A line that runs pre-commit, as template-hooks does, runs the template's hooks.
