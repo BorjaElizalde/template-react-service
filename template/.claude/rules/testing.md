@@ -24,4 +24,4 @@ paths:
   looks real only to keep an assertion
 - Find an element by its role or its label, as a user does, never by a test ID
 - `tests/` mirrors the structure of `src/` and stays outside it
-- Import `describe`, `it` and `expect` from `vitest`: ESLint knows no test globals
+- Import `describe`, `it` and `expect` from `vitest`: tsc knows no test globals

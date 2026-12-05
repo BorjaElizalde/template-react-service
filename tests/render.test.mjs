@@ -94,6 +94,39 @@ const LINT_VIOLATIONS = {
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
 };
+// A script of each module extension, in each place a project keeps one. Each holds one unused
+// name, and must report it and nothing else.
+const UNUSED = 'const unused = 1;\n';
+const SCRIPTS = {
+  'lint-staged.config.mjs': `${UNUSED}export default { '*.ts': 'eslint' };\n`,
+  'postcss.config.cjs': `${UNUSED}module.exports = { plugins: {} };\n`,
+  'commitlint.config.js': `${UNUSED}export default { extends: [] };\n`,
+  'playwright.config.ts': `${UNUSED}export default { testDir: 'e2e' };\n`,
+  'vite.config.mts': `${UNUSED}export default { base: '/' };\n`,
+  'tools/gen.mjs': `${UNUSED}console.log(process.argv[2]);\n`,
+  'tools/gen.ts': `${UNUSED}export const target = (name: string): string => name.toUpperCase();\n`,
+  'tools/build.cts': `${UNUSED}module.exports = { out: 'dist' };\n`,
+  'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
+  'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
+  'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
+  'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
+};
+// Vite's scaffold keeps a tsconfig.json that only references the tsconfig of each folder.
+const SPLIT_TSCONFIG = {
+  'tsconfig.json': JSON.stringify({
+    files: [],
+    references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.test.json' }],
+  }),
+  'tsconfig.app.json': JSON.stringify({ extends: './tsconfig.base.json', include: ['src'] }),
+  'tsconfig.test.json': JSON.stringify({ extends: './tsconfig.base.json', include: ['tests'] }),
+};
+// Correct TypeScript that tsc accepts: a global that a .d.ts declares, and a value and a type that
+// share a name.
+const TYPESCRIPT_NAMES = {
+  'src/globals.d.ts': 'declare const __APP_VERSION__: string;\n',
+  'src/app/version.ts': 'export const version = __APP_VERSION__;\n',
+  'src/app/user.ts': "export const User = { name: 'Ada' };\nexport type User = typeof User;\n",
+};
 
 const REASON =
   'The value is a made-up fixture. Tried reading it from the environment, but the scan must find it.';
@@ -481,12 +514,52 @@ async function checkEachLeg(t, project) {
     const sources = Object.fromEntries(
       Object.entries(LINT_VIOLATIONS).map(([file, [, content]]) => [file, content]),
     );
-    const reported = withFiles(project, sources, () => rulesESLintReports(project));
+    const reported = withFiles(project, sources, () => rulesESLintReports(project, 'src'));
     for (const [file, [rule]] of Object.entries(LINT_VIOLATIONS)) {
       if (rule)
         assert.ok(reported[file]?.includes(rule), `${file}: ${reported[file]}, not ${rule}`);
     }
   });
+  // A file that ESLint cannot parse reports a null rule id, and a file it skips is missing.
+  await t.test('ESLint reads a script of any module extension, wherever it sits', () => {
+    const reported = withFiles(project, SCRIPTS, () => rulesESLintReports(project, '.'));
+    assert.deepEqual(
+      Object.keys(SCRIPTS).map((file) => [file, reported[file]]),
+      Object.keys(SCRIPTS).map((file) => [file, ['@typescript-eslint/no-unused-vars']]),
+    );
+  });
+  await t.test(
+    'ESLint reads the types of src/ and tests/ through a tsconfig.json of references',
+    () => {
+      const tsconfig = join(project, 'tsconfig.json');
+      const single = readFileSync(tsconfig, 'utf8');
+      const fallback = "export const label = (name?: string): string => name || 'anonymous';\n";
+      const sources = { ...SPLIT_TSCONFIG, 'src/app/fallback.ts': fallback };
+      try {
+        const reported = withFiles(project, sources, () =>
+          rulesESLintReports(project, 'src', 'tests'),
+        );
+        assert.deepEqual(
+          [reported['src/app/fallback.ts'], reported['tests/app/double.test.ts']],
+          [['@typescript-eslint/prefer-nullish-coalescing'], []],
+        );
+      } finally {
+        writeFileSync(tsconfig, single);
+      }
+    },
+  );
+  await t.test(
+    'ESLint passes a global that a .d.ts declares, and a value and type of one name',
+    () => {
+      const reported = withFiles(project, TYPESCRIPT_NAMES, () =>
+        rulesESLintReports(project, 'src'),
+      );
+      assert.deepEqual(
+        Object.keys(TYPESCRIPT_NAMES).map((file) => [file, reported[file]]),
+        Object.keys(TYPESCRIPT_NAMES).map((file) => [file, []]),
+      );
+    },
+  );
   await t.test(
     'make lint-check fails on an ESLint error, a warning and an unformatted file',
     () => {
@@ -528,6 +601,10 @@ async function checkEachLeg(t, project) {
     const wrong = "export const count: number = 'three';\n";
     withFiles(project, { 'src/app/case.ts': wrong }, () => assertFails(project, 'typecheck'));
   });
+  await t.test('make typecheck fails on a test global that src/ uses with no import', () => {
+    const spied = 'export function spied(): void {\n  expect(vi.fn()).not.toHaveBeenCalled();\n}\n';
+    withFiles(project, { 'src/app/case.ts': spied }, () => assertFails(project, 'typecheck'));
+  });
   await t.test('make dead-code fails on a file nothing uses', () => {
     withFiles(project, { 'src/app/case.ts': FORMATTED }, () => assertFails(project, 'dead-code'));
   });
@@ -541,8 +618,8 @@ async function checkEachLeg(t, project) {
   );
 }
 
-function rulesESLintReports(project) {
-  const eslint = spawnSync('node_modules/.bin/eslint', ['--format', 'json', 'src'], {
+function rulesESLintReports(project, ...paths) {
+  const eslint = spawnSync('node_modules/.bin/eslint', ['--format', 'json', ...paths], {
     cwd: project,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

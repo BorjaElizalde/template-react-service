@@ -13,6 +13,12 @@ import globals from 'globals';
 
 import reactService from './eslint-rules/react-service.js';
 
+const TYPESCRIPT = '**/*.{ts,tsx,mts,cts}';
+const JAVASCRIPT = '**/*.{js,jsx,mjs,cjs}';
+// The app's code and its tests. Every other script is a config file or a Node script, which the
+// app's rules do not fit.
+const APP = '{src,tests}/**';
+
 const LOCALE = '/^[a-z]{2}(-[A-Z]{2})?$/';
 const TO_LOCALE_STRING = '/^toLocale(Date|Time)?String$/';
 
@@ -84,36 +90,23 @@ export default [
     ignores: [
       'dist',
       'coverage',
-      // End-to-end specs drive the app from outside: the rules for src/ do not apply to them.
-      'e2e',
-      // The harness and the gate's own tooling: Node scripts that never ship, outside the TS project.
+      // The harness and the template's own files: the template's tests check them, and an update
+      // overwrites a project's change.
       '.claude',
       'eslint-rules',
-      'scripts',
+      'scripts/placement-audit.mjs',
       'eslint.base.js',
       'knip.base.js',
-      'knip.js',
-      '*.config.js',
-      '*.config.ts',
-      '**/*.d.ts',
     ],
   },
   js.configs.recommended,
+  // Every plugin is here for every script, so that a project's entry with no files can use it.
   {
-    files: ['**/*.{js,jsx,ts,tsx,mjs,cjs}'],
+    files: [TYPESCRIPT, JAVASCRIPT],
     languageOptions: {
-      ecmaVersion: 'latest',
-      globals: globals.browser,
       parser: tsparser,
-      parserOptions: {
-        ecmaVersion: 'latest',
-        ecmaFeatures: { jsx: true },
-        sourceType: 'module',
-        project: './tsconfig.json',
-        tsconfigRootDir: import.meta.dirname,
-      },
+      parserOptions: { ecmaFeatures: { jsx: true } },
     },
-    settings: eslintReact.configs['recommended-type-checked'].settings,
     plugins: {
       '@eslint-react': eslintReact,
       'react-hooks': reactHooks,
@@ -121,6 +114,44 @@ export default [
       '@typescript-eslint': tseslint,
       'react-service': reactService,
     },
+    rules: {
+      // The TypeScript rule reads type-only uses, which the core rule reports as unused.
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { varsIgnorePattern: '^_', argsIgnorePattern: '^_', ignoreRestSiblings: true },
+      ],
+      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+      ],
+    },
+  },
+  // tsc reports an undefined or a redeclared name, and reads the names a .d.ts declares, which
+  // ESLint, reading one file at a time, cannot.
+  {
+    files: [TYPESCRIPT],
+    rules: {
+      'no-undef': 'off',
+      'no-redeclare': 'off',
+    },
+  },
+  {
+    files: [TYPESCRIPT, JAVASCRIPT],
+    ignores: [APP],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: [APP],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    settings: eslintReact.configs['recommended-type-checked'].settings,
     rules: {
       ...eslintReact.configs['recommended-type-checked'].rules,
       ...reactHooks.configs.recommended.rules,
@@ -139,17 +170,6 @@ export default [
       '@eslint-react/static-components': 'off',
       '@eslint-react/no-nested-component-definitions': 'off',
 
-      // The TypeScript rule reads type-only uses, which the core rule reports as unused.
-      'no-unused-vars': 'off',
-      '@typescript-eslint/no-unused-vars': [
-        'error',
-        { varsIgnorePattern: '^_', argsIgnorePattern: '^_', ignoreRestSiblings: true },
-      ],
-      '@typescript-eslint/no-explicit-any': 'warn',
-      '@typescript-eslint/consistent-type-imports': [
-        'error',
-        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
-      ],
       '@typescript-eslint/prefer-nullish-coalescing': 'error',
       '@typescript-eslint/prefer-optional-chain': 'error',
 
@@ -165,6 +185,9 @@ export default [
       'react-service/no-barrel-files': 'error',
     },
   },
+  // No tsconfig holds a JavaScript file, so the rules that read types have none to read.
+  { ...tseslint.configs['flat/disable-type-checked'], files: [JAVASCRIPT] },
+  { ...eslintReact.configs['disable-type-checked'], files: [JAVASCRIPT] },
   // The logger is the one file that calls console and Sentry.captureException.
   {
     files: ['src/shared/utils/logger.ts'],
