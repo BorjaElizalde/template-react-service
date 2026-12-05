@@ -75,11 +75,13 @@ same when an update brings a target the `Makefile` already has. A first copy wri
 out those it already runs.
 
 Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
-default branch:
+default branch, and turn on Dependabot alerts, which report each dependency with a known
+vulnerability:
 
 ```bash
 git push origin main main:staging main:develop
 gh repo edit --default-branch develop
+gh api -X PUT "repos/{owner}/{repo}/vulnerability-alerts"
 ```
 
 ## Run the sessions

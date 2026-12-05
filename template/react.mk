@@ -9,7 +9,7 @@ BIN := node_modules/.bin
 # npm writes this file last in each install, so it is newer than the manifests it installed.
 INSTALLED := node_modules/.package-lock.json
 
-.PHONY: lint lint-check typecheck dead-code placement duplication security test gate
+.PHONY: lint lint-check typecheck dead-code placement duplication test gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust.
@@ -67,10 +67,6 @@ duplication: ## Fail on a block of code written twice, with jscpd.
 	  "that must stay goes between // jscpd:ignore-start and // jscpd:ignore-end, with its reason" \
 	  "(.claude/rules/)."; exit 1; }
 
-# The whole tree, not only what ships: the build tools write every byte that ships.
-security: package-lock.json ## Fail on a dependency with a known vulnerability, of moderate severity or higher.
-	npm audit --audit-level=moderate
-
 # No tests/ skips Vitest. An empty tests/ still fails it: a mistake, not a choice.
 test: ## Run Vitest with coverage, or skip it when there is no tests/ folder.
 ifeq ($(wildcard tests),)
@@ -79,5 +75,5 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
-gate: lint-check typecheck dead-code placement duplication security test ## Run every local check.
+gate: lint-check typecheck dead-code placement duplication test ## Run every local check.
 	@echo "All gate checks passed!"
