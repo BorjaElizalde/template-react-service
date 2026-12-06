@@ -13,7 +13,7 @@ const PASSES_ON_FAILURE = /^\t-|\|\|\s*true/;
 const RUNS_A_CHECK = new RegExp(`${CHECKER.source}|\\$\\(MAKE\\)|\\bmake\\b|pre-commit\\s+run`);
 
 // Lists that skip what they name: each item they gain switches a check off for it.
-const SKIP_LISTS = /^(ignores?|ignore[A-Z]\w*|exclude)$/;
+const SKIP_LISTS = /^(ignores?|ignore[A-Z]\w*|exclude|testIgnore|grepInvert)$/;
 const LOOSE_SEVERITIES = new Set(['off', 'warn', 0, 1]);
 const ERROR_SEVERITIES = new Set(['error', 2]);
 // The tsconfig options that hold a check while true, and those that let more pass while true.
@@ -22,11 +22,18 @@ export const TS_CHECK =
 export const TS_LOOSE =
   /^(allowUnreachableCode|allowUnusedLabels|suppress\w+|skipLibCheck|skipDefaultLibCheck|noStrictGenericChecks|noCheck)$/;
 const LOOSE_SWITCHES = new Set(['passWithNoTests', 'allowOnly']);
+// A test runner's switch that holds a check while true, its filters, and its counts of tries.
+const CHECK_SWITCHES = new Set(['forbidOnly']);
+const TEST_FILTERS = new Set(['grep', 'testNamePattern']);
+const RETRIES = new Set(['retries', 'retry']);
 const WHERE_THE_REASON_GOES =
   "The reason goes in a comment on the entry's line, or on the comment lines directly above" +
   ' it; it starts with the rule name where there is one. For a removed entry, the edit adds the' +
   ' reason as a comment where the entry was.\n';
 const ONLY_WRITTEN = 'Only a comment this edit writes counts.\n';
+const IN_THE_LIST =
+  'jscpd reads no comment, so the reason goes in an item the edit adds to the "//" list of' +
+  ' .jscpd.json. Only an item this edit writes counts.\n';
 
 // A config entry that may switch a check off, which needs a reason. addedLines holds the lines
 // the edit adds to the entry, on or above one of which its reason goes; a removed entry has none.
@@ -57,27 +64,59 @@ export function* stopUnreasoned(edit, comments, loosenings) {
   // No line of a removed entry is left, so its reason may be in any comment the edit adds.
   const added = comments.filter((each) => edit.addedAt.has(each.start));
   const unreasoned = [...loosenings].filter((found) => !reasoned(found, comments, added));
-  yield* stopFor(edit, unreasoned, '');
+  yield* stopFor(edit, unreasoned, WHERE_THE_REASON_GOES);
 }
 
 // A loosening in a config judged by value, whose reason counts only when the edit writes it, so
 // that an old reason beside an entry the edit widens does not pass it. earlier holds the file's
 // comments before the edit.
 export function* stopUnwritten(edit, comments, earlier, loosenings) {
-  const found = new Map([...loosenings].map((each) => [each.text, each])).values();
   const written = writtenBy(comments, earlier);
-  const unreasoned = [...found].filter((each) => !reasoned(each, written, written));
-  yield* stopFor(edit, unreasoned, ONLY_WRITTEN);
+  const unreasoned = unique(loosenings).filter((each) => !reasoned(each, written, written));
+  yield* stopFor(edit, unreasoned, `${WHERE_THE_REASON_GOES}${ONLY_WRITTEN}`);
 }
 
-function* stopFor(edit, unreasoned, more) {
+// A loosening in .jscpd.json, whose reason goes in the items the edit writes into its "//" list,
+// since jscpd reads no comment. notes holds the list's items after the edit, and earlier before.
+export function* stopUnlisted(edit, notes, earlier, loosenings) {
+  const written = writtenBy(notes, earlier).map((each) => each.text);
+  yield* stopFor(edit, reasonForm(written.join('\n')) ? [] : unique(loosenings), IN_THE_LIST);
+}
+
+// jscpd 5.4.3 reads .jscpd.json only as plain JSON: with a comment or a trailing comma in it, it
+// runs with its defaults, which pass any copy.
+export function* stopUnreadJson(edit) {
+  if (!isJson(edit.old) || isJson(edit.new)) return;
+  yield stop(
+    'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). jscpd reads' +
+      ` ${edit.rel} only as plain JSON, and after this edit it is not, so jscpd would run with its` +
+      ' defaults, which pass any copy. Write it as plain JSON, with no comment and no trailing' +
+      ' comma; a reason goes in an item of its "//" list.',
+  );
+}
+
+function isJson(lines) {
+  try {
+    JSON.parse(lines.join('\n'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// A loosening found more than once, such as in each branch of a condition, is named once.
+function unique(loosenings) {
+  return [...new Map([...loosenings].map((each) => [each.text, each])).values()];
+}
+
+function* stopFor(edit, unreasoned, where) {
   if (unreasoned.length === 0) return;
   const stopped =
     'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit may' +
     ` switch off a check in ${edit.rel} without a reason in the required form.\n`;
   const steps = reasonSteps('switching the check off', 'the config change');
   const entries = unreasoned.map((found) => `- ${found.text}`).join('\n');
-  yield stop(`${stopped}${steps}${WHERE_THE_REASON_GOES}${more}${entries}`);
+  yield stop(`${stopped}${steps}${where}${entries}`);
 }
 
 // The comments the edit writes: those whose text the file holds more often after it than before,
@@ -200,7 +239,7 @@ function* settingsIn(node, path) {
 }
 
 function plainValue(node) {
-  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isStringLiteralLike(node) || ts.isRegularExpressionLiteral(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
@@ -217,15 +256,23 @@ function loosens(setting, before) {
   if (severity(setting)) {
     return LOOSE_SEVERITIES.has(setting.value) && !earlier.some(sameValue(setting));
   }
+  if (TEST_FILTERS.has(name)) return !earlier.some(sameValue(setting));
   if (setting.index !== undefined) return false;
-  if (TS_CHECK.test(name)) return setting.value === false && !earlier.some(sameValue(setting));
+  if (isCheck(name)) return setting.value === false && !earlier.some(sameValue(setting));
   if (TS_LOOSE.test(name) || LOOSE_SWITCHES.has(name)) {
     return setting.value === true && !earlier.some(sameValue(setting));
+  }
+  if (RETRIES.has(name)) {
+    return setting.value > 0 && !earlier.some((other) => other.value >= setting.value);
   }
   if (setting.path.includes('thresholds') && typeof setting.value === 'number') {
     return earlier.some((other) => typeof other.value === 'number' && other.value > setting.value);
   }
   return false;
+}
+
+function isCheck(name) {
+  return TS_CHECK.test(name) || CHECK_SWITCHES.has(name);
 }
 
 // A rule's level: its value, or the first item of its list of options.
@@ -238,7 +285,7 @@ function keepsACheck(setting) {
   if (setting.spread || name === 'extends') return true;
   if (severity(setting)) return ERROR_SEVERITIES.has(setting.value);
   if (setting.index !== undefined) return name === 'include';
-  if (TS_CHECK.test(name)) return setting.value === true;
+  if (isCheck(name)) return setting.value === true;
   return setting.path.includes('thresholds') && typeof setting.value === 'number';
 }
 
@@ -247,7 +294,7 @@ function keeps(after, before) {
   if (!samePath(after, before)) return false;
   if (severity(before)) return severity(after) && ERROR_SEVERITIES.has(after.value);
   if (before.index !== undefined) return after.value === before.value;
-  if (TS_CHECK.test(before.path.at(-1))) return after.value === true;
+  if (isCheck(before.path.at(-1))) return after.value === true;
   return true;
 }
 
