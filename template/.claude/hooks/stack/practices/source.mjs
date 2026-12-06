@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const CHECKOUT = new URL('../../../..', import.meta.url);
+export const CHECKOUT = new URL('../../../..', import.meta.url);
 
 // The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
 // so a checkout with no node_modules still checks every other file.
@@ -19,6 +19,7 @@ const SCRIPT_KINDS = {
   mjs: 'JS',
   cjs: 'JS',
   json: 'JSON',
+  jsonc: 'JSON',
 };
 
 // A comment that tells a tool something, rather than a reader.

@@ -17,41 +17,87 @@ const SKIP_LISTS = /^(ignores?|ignore[A-Z]\w*|exclude)$/;
 const LOOSE_SEVERITIES = new Set(['off', 'warn', 0, 1]);
 const ERROR_SEVERITIES = new Set(['error', 2]);
 // The tsconfig options that hold a check while true, and those that let more pass while true.
-const TS_CHECK =
+export const TS_CHECK =
   /^(strict\w*|no(Implicit|Unused|Fallthrough|Unchecked|PropertyAccess)\w+|exactOptionalPropertyTypes|useUnknownInCatchVariables|alwaysStrict|isolatedModules|forceConsistentCasingInFileNames|verbatimModuleSyntax|erasableSyntaxOnly)$/;
-const TS_LOOSE =
-  /^(allowUnreachableCode|allowUnusedLabels|suppress\w+|skipLibCheck|skipDefaultLibCheck|noStrictGenericChecks)$/;
+export const TS_LOOSE =
+  /^(allowUnreachableCode|allowUnusedLabels|suppress\w+|skipLibCheck|skipDefaultLibCheck|noStrictGenericChecks|noCheck)$/;
 const LOOSE_SWITCHES = new Set(['passWithNoTests', 'allowOnly']);
 const WHERE_THE_REASON_GOES =
   "The reason goes in a comment on the entry's line, or on the comment lines directly above" +
   ' it; it starts with the rule name where there is one. For a removed entry, the edit adds the' +
   ' reason as a comment where the entry was.\n';
+const ONLY_WRITTEN = 'Only a comment this edit writes counts.\n';
 
 // A config entry that may switch a check off, which needs a reason. addedLines holds the lines
 // the edit adds to the entry, on or above one of which its reason goes; a removed entry has none.
-function loosening(text, addedLines) {
+export function loosening(text, addedLines) {
   return { text, addedLines };
 }
 
+// The lines the edit adds among those the edited file writes these settings on.
+export function addedTo(edit, ...settings) {
+  const lines = settings.flatMap((each) => (each?.own ? each.lines : []));
+  return [...new Set(lines)].filter((at) => edit.addedAt.has(at)).sort((one, other) => one - other);
+}
+
+// A loosening named by the first line the edit adds to what decides it now, else by a line the
+// edit removed from what held the check before, else by the setting's name.
+export function changedSetting(edit, added, before, name) {
+  if (added.length > 0) return loosening(`added \`${short(edit.new[added[0]])}\``, added);
+  const removed = new Set(edit.removed.map((line) => line.trim()));
+  const at = before
+    .flatMap((each) => each?.lines ?? [])
+    .find((line) => removed.has(edit.old[line]?.trim()));
+  if (at === undefined) return loosening(`changed \`${name}\``, []);
+  return loosening(`removed \`${short(edit.old[at])}\``, []);
+}
+
+// A loosening in a Makefile, a commit hook or an ignore file, each of which is judged by line.
 export function* stopUnreasoned(edit, comments, loosenings) {
-  const unreasoned = [...loosenings].filter((found) => !reasoned(found, edit, comments));
+  // No line of a removed entry is left, so its reason may be in any comment the edit adds.
+  const added = comments.filter((each) => edit.addedAt.has(each.start));
+  const unreasoned = [...loosenings].filter((found) => !reasoned(found, comments, added));
+  yield* stopFor(edit, unreasoned, '');
+}
+
+// A loosening in a config judged by value, whose reason counts only when the edit writes it, so
+// that an old reason beside an entry the edit widens does not pass it. earlier holds the file's
+// comments before the edit.
+export function* stopUnwritten(edit, comments, earlier, loosenings) {
+  const found = new Map([...loosenings].map((each) => [each.text, each])).values();
+  const written = writtenBy(comments, earlier);
+  const unreasoned = [...found].filter((each) => !reasoned(each, written, written));
+  yield* stopFor(edit, unreasoned, ONLY_WRITTEN);
+}
+
+function* stopFor(edit, unreasoned, more) {
   if (unreasoned.length === 0) return;
   const stopped =
     'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit may' +
     ` switch off a check in ${edit.rel} without a reason in the required form.\n`;
   const steps = reasonSteps('switching the check off', 'the config change');
   const entries = unreasoned.map((found) => `- ${found.text}`).join('\n');
-  yield stop(`${stopped}${steps}${WHERE_THE_REASON_GOES}${entries}`);
+  yield stop(`${stopped}${steps}${WHERE_THE_REASON_GOES}${more}${entries}`);
 }
 
-function reasoned(found, edit, comments) {
+// The comments the edit writes: those whose text the file holds more often after it than before,
+// so that a reason written again for a second entry counts.
+function writtenBy(comments, earlier) {
+  const before = Map.groupBy(earlier, (each) => each.text);
+  const after = Map.groupBy(comments, (each) => each.text);
+  return comments.filter(
+    (each) => after.get(each.text).length > (before.get(each.text)?.length ?? 0),
+  );
+}
+
+// beside holds the comments a reason may be in on or above an entry, and anywhere those it may be
+// in for a removed entry.
+function reasoned(found, beside, anywhere) {
   if (found.addedLines.length === 0) {
-    // No line of a removed entry is left, so its reason may be in any comment the edit adds.
-    const added = comments.filter((each) => edit.addedAt.has(each.start));
-    return reasonForm(added.map((each) => each.body).join('\n'));
+    return reasonForm(anywhere.map((each) => each.body).join('\n'));
   }
   return found.addedLines.some(
-    (at) => reasonForm(commentOn(comments, at)) || reasonForm(commentsAbove(comments, at)),
+    (at) => reasonForm(commentOn(beside, at)) || reasonForm(commentsAbove(beside, at)),
   );
 }
 
@@ -106,17 +152,21 @@ export function* ignoreFileLoosenings(edit) {
   }
 }
 
-// A config written as JavaScript, TypeScript or JSON: eslint.config.js, tsconfig.json, knip.js,
-// vitest.config.ts. old is null when the file did not parse before the edit, and reads as empty.
-export function* settingLoosenings(edit, fresh, old) {
+// A setting of a config written as JavaScript, TypeScript or JSON on a line the reader of
+// settings.mjs did not read, such as `config.push(…)` after the config: it is judged by its name,
+// so that a loosening in a shape the reader cannot follow still stops. read holds the lines the
+// reader read before and after the edit. old is null when the file did not parse before the edit.
+export function* unreadLoosenings(edit, fresh, old, read) {
   const after = [...settingsIn(fresh.file, [])];
   const before = old ? [...settingsIn(old.file, [])] : [];
   for (const setting of after) {
-    if (edit.addedAt.has(setting.at) && loosens(setting, before)) {
+    if (!edit.addedAt.has(setting.at) || read.after.has(setting.at)) continue;
+    if (loosens(setting, before)) {
       yield loosening(`added \`${short(edit.new[setting.at])}\``, [setting.at]);
     }
   }
   for (const setting of before) {
+    if (read.before.has(setting.at)) continue;
     if (keepsACheck(setting) && !after.some((other) => keeps(other, setting))) {
       yield loosening(`removed \`${short(edit.old[setting.at])}\``, []);
     }

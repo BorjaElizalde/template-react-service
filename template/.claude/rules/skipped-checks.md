@@ -1,7 +1,6 @@
 ---
 paths:
   - "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
-  - "**/tsconfig*.json"
   - "**/knip.json"
   - ".prettierignore"
   - ".gitleaksignore"
@@ -32,12 +31,6 @@ paths:
   // eslint-disable-next-line no-console
   console.log(`config loaded from ${source}`);
   ```
-- A loosened config is an entry a project adds to `eslint.config.js` (a rule set to `off` or
-  `warn`, or a path under `ignores`), `tsconfig.json` (a strict option set to `false`, an option
-  such as `skipLibCheck` set to `true`, or a path under `exclude`), `knip.js` (an `ignore` list),
-  `vitest.config.ts` (a path under `exclude`, a lower coverage threshold, or `passWithNoTests`),
-  or `.prettierignore` (any path); and the same done by taking away: the spread of the base, an
-  `extends`, a rule, a threshold, or a folder under `include`
 - knip reads a `knip.json` before `knip.js`, so a `knip.json` replaces the seeded settings whole:
   never add one
 - The secret scan, gitleaks, skips a finding whose line holds `gitleaks:allow`, in a file of any

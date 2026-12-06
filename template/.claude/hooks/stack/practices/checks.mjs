@@ -1,13 +1,16 @@
 // From the react-service template: change the template, not this copy.
 import * as comments from './comments.mjs';
 import * as config from './config.mjs';
+import * as eslintSettings from './eslint-settings.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { hashComments, parse } from './source.mjs';
 import * as testing from './testing.mjs';
+import * as toolSettings from './tool-settings.mjs';
 
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
 // The configs written as scripts that can switch a check off.
 const SCRIPT_CONFIG = /(^|\/)(eslint\.config|knip(\.config)?|vite(st)?\.config)\.[cm]?[jt]s$/;
+const ESLINT_CONFIG = /(^|\/)eslint\.config\.[cm]?[jt]s$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
 // pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
 const PRE_COMMIT = /(^|\/)(\.pre-commit-config|pre-commit\.base)\.yaml$/;
@@ -45,7 +48,9 @@ function* scriptFindings(edit) {
   const old = parse(edit.rel, edit.old);
   yield* skippedChecks.check(edit, fresh);
   if (SCRIPT_CONFIG.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, fresh.comments, config.settingLoosenings(edit, fresh, old));
+    const judged = ESLINT_CONFIG.test(edit.rel) ? eslintSettings : toolSettings;
+    const found = judged.loosenings(edit, fresh, old);
+    yield* config.stopUnwritten(edit, fresh.comments, old?.comments ?? [], found);
   }
   yield* comments.inSource(edit, fresh, old);
   yield* testing.check(edit, fresh, old);
@@ -55,6 +60,7 @@ function* tsconfigFindings(edit) {
   const fresh = parse(edit.rel, edit.new);
   if (fresh === null) return;
   const old = parse(edit.rel, edit.old);
-  yield* config.stopUnreasoned(edit, fresh.comments, config.settingLoosenings(edit, fresh, old));
+  const found = toolSettings.loosenings(edit, fresh, old);
+  yield* config.stopUnwritten(edit, fresh.comments, old?.comments ?? [], found);
   yield* comments.inSource(edit, fresh, old);
 }
