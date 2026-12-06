@@ -3,8 +3,11 @@ import { matchesGlob, posix } from 'node:path';
 
 // `**` read as no folder, one and two: enough to tell `src/**` from `src/*` and `src/*/**`.
 const FOLDERS = ['', '*', '*/*'];
-// A regex that spells more samples than this is not read.
+// A regex that spells more samples than this, a piece longer than this, or groups nested deeper
+// than this, is not read.
 const MOST_SAMPLES = 256;
+const LONGEST_PIECE = 1000;
+const MOST_GROUPS = 100;
 // What `.` or a class that lists no character is read as: the first of these it lets through.
 const ANY = ['x', '0', '_', '-', '/', '.'];
 const CLASS_ESCAPES = { d: '0', D: 'x', w: 'x', W: '-', s: ' ', S: 'x' };
@@ -42,7 +45,7 @@ export function regexSamples(pattern) {
   } catch {
     return null;
   }
-  const state = { pattern, at: 0 };
+  const state = { pattern, at: 0, groups: 0 };
   const found = alternatives(state);
   return found === null || state.at < pattern.length ? null : [...new Set(found)];
 }
@@ -63,6 +66,8 @@ function sequence(state) {
     const atom = atomAt(state);
     const counts = atom && countsAt(state);
     if (!counts) return null;
+    const longest = Math.max(...atom.map((each) => each.length)) * Math.max(...counts);
+    if (longest > LONGEST_PIECE) return null;
     const pieces = counts.flatMap((count) => atom.map((each) => each.repeat(count)));
     found = found.flatMap((start) => pieces.map((piece) => start + piece));
     if (found.length > MOST_SAMPLES) return null;
@@ -80,8 +85,10 @@ function atomAt(state) {
   if (char === '\\') return escapeAt(state);
   if (char !== '(') return '*+?{'.includes(char) ? null : [char];
   if (pattern.startsWith('?:', state.at)) state.at += 2;
-  else if (pattern[state.at] === '?') return null;
+  else if (pattern[state.at] === '?' || state.groups === MOST_GROUPS) return null;
+  state.groups += 1;
   const inner = alternatives(state);
+  state.groups -= 1;
   if (inner === null || pattern[state.at] !== ')') return null;
   state.at += 1;
   return inner;

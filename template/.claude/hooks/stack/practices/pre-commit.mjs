@@ -29,9 +29,7 @@ const STAGES = [
   'manual',
 ];
 const OLD_STAGES = { commit: 'pre-commit', push: 'pre-push', 'merge-commit': 'pre-merge-commit' };
-// The repos whose hooks the file itself gives the entry of.
-const LOCAL = new Set(['local', 'meta']);
-const SHELLS = new Set(['bash', 'sh']);
+const SHELLS = new Set(['sh', 'bash', 'dash', 'ksh', 'zsh']);
 const KEY = /^([A-Za-z0-9_][\w.-]*|'[^']*'|"[^"\\]*")\s*:(?:\s+(.+))?$/;
 const TRUE = /^(true|True|TRUE|yes|Yes|YES|on|On|ON)$/;
 const FALSE = /^(false|False|FALSE|no|No|NO|off|Off|OFF)$/;
@@ -53,6 +51,7 @@ const REPO = { repo: text, hooks: list };
 const HOOK = {
   id: text,
   entry: text,
+  language: text,
   args: texts,
   files: regex,
   exclude: regex,
@@ -108,15 +107,9 @@ function hooksOf(rel, lines, own) {
   if (!fits(root, TOP)) return null;
   const repos = items(at(root, 'repos'));
   if (!repos.every((repo) => fits(repo, REPO) && at(repo, 'repo'))) return null;
-  const hooks = repos.flatMap((repo) =>
-    items(at(repo, 'hooks')).map((hook) => ({
-      repo,
-      hook,
-      local: LOCAL.has(at(repo, 'repo').value),
-    })),
-  );
-  const read = ({ hook, local }) =>
-    fits(hook, HOOK) && at(hook, 'id') && (!local || at(hook, 'entry'));
+  const hooks = repos.flatMap((repo) => items(at(repo, 'hooks')).map((hook) => ({ repo, hook })));
+  const read = ({ repo, hook }) =>
+    fits(hook, HOOK) && at(hook, 'id') && (at(repo, 'repo').value !== 'local' || at(hook, 'entry'));
   if (!hooks.every(read)) return null;
   const top = topRun(rel, root);
   const reading = {
@@ -153,14 +146,22 @@ function topRun(rel, root) {
   };
 }
 
-// A hook's commands, each a run of the hook, named by its repo and id. A command the reader of
-// commands does not read is kept as its text, and its lines are judged by line.
-function addHook(reading, { rel, root, repo, hook, local }) {
+// A hook's commands, each a run of the hook with the hook's files and stages, named by its repo
+// and id. A hook of `language: fail` fails on each file it is given and runs no command. A command
+// the reader of commands does not read is kept as its text, and its lines are judged by line too.
+function addHook(reading, { rel, root, repo, hook }) {
   const id = at(hook, 'id').value;
   const name = `${at(repo, 'repo').value} ${id}`;
   reading.rules.set(name, held(name, hook.lines, hook.own));
   const place = { in: `the hook \`${id}\``, target: name, path: [name], head: hook.lines[0] };
-  const shell = shellText(local ? entryWords(hook) : remoteWords(repo, hook), hook);
+  const language = at(hook, 'language');
+  if (language?.value === 'fail') {
+    const key = 'language: fail';
+    const settings = hookSettings(rel, root, hook);
+    reading.runs.push({ ...place, key, settings, held: held(key, language.lines, language.own) });
+    return;
+  }
+  const shell = shellText(at(hook, 'entry') ? entryWords(hook) : remoteWords(repo, hook), hook);
   const heldOf = (value, words) =>
     runs.heldBy(
       value,
@@ -170,7 +171,8 @@ function addHook(reading, { rel, root, repo, hook, local }) {
   if (commands === null) {
     for (const origin of shell.from) if (origin.own) reading.unread.add(origin.line);
     const written = runs.heldBy(shell.written, shell.from);
-    reading.runs.push({ ...place, key: shell.written, unread: true, held: written });
+    const settings = hookSettings(rel, root, hook);
+    reading.runs.push({ ...place, key: shell.written, settings, held: written });
     return;
   }
   for (const command of commands) {
@@ -201,11 +203,12 @@ function hookSettings(rel, root, hook) {
   ]);
 }
 
-// The stages a hook runs at: those it names, or the file's default ones, or each of them, that
-// are run. pre-commit.base.yaml's hooks run at pre-commit; the project's, at each type of hook the
-// file has installed.
+// The stages a hook runs at: those it names, or when it names none the file's default ones, or
+// each of them, that are run. pre-commit.base.yaml's hooks run at pre-commit; the project's, at
+// each type of hook the file has installed.
 function stagesOf(rel, root, hook) {
-  const named = at(hook, 'stages') ?? at(root, 'default_stages');
+  const own = at(hook, 'stages');
+  const named = own?.value.length > 0 ? own : at(root, 'default_stages');
   const installed = BASE.test(rel) ? undefined : at(root, 'default_install_hook_types');
   const run = installed ? valuesOf(installed) : ['pre-commit'];
   const stages = named ? valuesOf(named).map((stage) => OLD_STAGES[stage] ?? stage) : STAGES;
@@ -214,8 +217,8 @@ function stagesOf(rel, root, hook) {
   return held(found, lines, root.own && lines.length > 0);
 }
 
-// The words of a local hook's command as pre-commit splits its entry, then its args, each with the
-// line that writes it.
+// The words of a hook's command as pre-commit splits the entry the file writes, then its args, each
+// with the line that writes it.
 function entryWords(hook) {
   const entry = at(hook, 'entry');
   const split = splitWords(entry.value);
@@ -224,7 +227,8 @@ function entryWords(hook) {
   return [...split.map((word) => ({ text: word, origin })), ...argWords(hook)];
 }
 
-// A hook of another repo runs the entry that repo gives it, which the file does not hold.
+// A hook of another repo that writes no entry runs the one that repo gives it, which the file does
+// not hold.
 function remoteWords(repo, hook) {
   const origin = { own: hook.own, line: hook.lines[0] };
   return [{ text: `${at(repo, 'repo').value}#${at(hook, 'id').value}`, origin }, ...argWords(hook)];
@@ -238,9 +242,10 @@ function argWords(hook) {
 }
 
 // The text the shell reads for a hook's words, with the origin of each of its characters: the
-// script that `bash -c` or `sh -c` is given, or else the words, each quoted, as one command,
-// since pre-commit runs them with no shell. written is the command as the file writes it. text is
-// null when pre-commit cannot split the hook's entry.
+// script that a shell's `-c` is given, or else the words, each quoted, as one command, since
+// pre-commit runs them with no shell. written is the command as the file writes it. text is null
+// when pre-commit cannot split the hook's entry, or when a shell runs a script that is not found
+// there, such as one that `env` runs.
 function shellText(words, hook) {
   if (words === null) {
     const entry = at(hook, 'entry');
@@ -258,7 +263,8 @@ function shellText(words, hook) {
     text += piece;
     from.push(...Array(piece.length).fill(word.origin));
   }
-  return { text, from, written: words.map((word) => word.text).join(' ') };
+  const shell = words.some((word) => SHELLS.has(posix.basename(word.text)));
+  return { text: shell ? null : text, from, written: words.map((word) => word.text).join(' ') };
 }
 
 function scriptOf(words) {
@@ -341,8 +347,9 @@ const skippedTypes = hookKind((was, is) => is.some((type) => !was.includes(type)
 const stageList = hookKind((was, is) => was.some((stage) => !is.includes(stage)));
 const alwaysRun = hookKind((was, is) => was === true && is !== true);
 
+// The paths the regexes spell, with a file's path for the empty one, which no file has.
 function samplesOf(...patterns) {
-  return patterns.flatMap(regexSamples);
+  return patterns.flatMap(regexSamples).map((path) => path || 'x');
 }
 
 function matches(pattern, path) {

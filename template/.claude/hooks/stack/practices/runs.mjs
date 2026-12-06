@@ -119,17 +119,25 @@ function owned(setting) {
 }
 
 // Each run after the edit with the run before it of the same tool or command in the same place,
-// in the order they run.
+// in the order they run, else with one in another place that no run there pairs with, so that a
+// hook renamed is judged against its old values.
 function paired(before, after) {
   const earlier = Map.groupBy(before, pairKey);
   const seen = new Map();
-  return new Map(
+  const pairs = new Map(
     after.map((run) => {
       const index = seen.get(pairKey(run)) ?? 0;
       seen.set(pairKey(run), index + 1);
       return [run, earlier.get(pairKey(run))?.[index]];
     }),
   );
+  const kept = new Set(pairs.values());
+  const moved = before.filter((run) => !kept.has(run));
+  for (const [run, pair] of pairs) {
+    const found = pair ? -1 : moved.findIndex((each) => each.key === run.key);
+    if (found >= 0) pairs.set(run, moved.splice(found, 1)[0]);
+  }
+  return pairs;
 }
 
 function pairKey(run) {

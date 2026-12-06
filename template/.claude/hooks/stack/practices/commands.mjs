@@ -19,6 +19,8 @@ import {
 } from './tool-settings.mjs';
 
 const OPERATORS = ['&&', '||', ';;', ';&', '|&', ';', '|', '&', '(', ')'];
+// A line with groups nested deeper than this is not read, so the reader does not run out of stack.
+const MOST_GROUPS = 100;
 const REDIRECTION = /^(\d*|&)(>>|>\||>&|>|<<<|<<-?|<>|<&|<)/;
 // The shell's reserved words, and set, whose options change which failure fails the line.
 const UNREAD_WORDS = new Set(
@@ -237,7 +239,8 @@ export function commandsOf(text, heldOf) {
 }
 
 // A checker's run, with its settings; a make, with its targets; another command that runs a
-// check, or any other command, as its program and arguments; null for a make it does not read.
+// check, or any other command, as its words, the variables set before it among them, since one
+// such as SKIP can change what it checks; null for a make it does not read.
 function readCommand(node, fails, heldOf) {
   const first = node.words.findIndex((word) => !ASSIGNMENT.test(word.word));
   if (first < 0) return undefined;
@@ -248,10 +251,7 @@ function readCommand(node, fails, heldOf) {
   const command = {
     words: words.slice(at),
     fails,
-    key: words
-      .slice(at)
-      .map((word) => word.word)
-      .join(' '),
+    key: node.words.map((word) => word.word).join(' '),
   };
   if (CHECKERS.has(program)) {
     const settings = settingsOf(CHECKERS.get(program), words.slice(at + 1), heldOf);
@@ -480,7 +480,7 @@ function* simpleCommands(list) {
 function parsed(text) {
   const found = tokens(text);
   if (found === null) return null;
-  const state = { tokens: found, at: 0 };
+  const state = { tokens: found, at: 0, groups: 0 };
   try {
     const list = sequence(state);
     return state.at < found.length ? null : list;
@@ -531,8 +531,11 @@ function command(state) {
   const token = state.tokens[state.at];
   if (token?.operator === '(' || token?.word === '{') {
     const closer = token.operator ? ')' : '}';
+    if (state.groups === MOST_GROUPS) throw new SyntaxError('too many groups in groups');
     state.at += 1;
+    state.groups += 1;
     const list = sequence(state, closer);
+    state.groups -= 1;
     if (state.tokens[state.at] === undefined) throw new SyntaxError(`no ${closer}`);
     state.at += 1;
     return { list, subshell: closer === ')' };
