@@ -67,7 +67,7 @@ export function* skipList(edit, name, before, after, cover = covers) {
       typeof item.value === 'string'
         ? uncovered([item.value], patterns, cover).length === 0
         : old.some((each) => canonical(each) === canonical(item));
-    if (item.own && !kept) yield changedSetting(edit, addedTo(edit, item, after), [], name);
+    if (item.own && !kept) yield changedSetting(edit, addedTo(edit, item, after), [], name, after);
   }
 }
 
@@ -76,7 +76,7 @@ function* nameList(edit, name, before, after) {
   const old = new Set(items(before).map(canonical));
   for (const item of items(after)) {
     if (item.own && !old.has(canonical(item))) {
-      yield changedSetting(edit, addedTo(edit, item, after), [], name);
+      yield changedSetting(edit, addedTo(edit, item, after), [], name, after);
     }
   }
 }
@@ -93,7 +93,8 @@ function* readList(edit, name, before, after) {
       : !kept.has(canonical(item)),
   );
   if (lost) {
-    yield changedSetting(edit, addedTo(edit, after, ...now), [before, ...items(before)], name);
+    const added = addedTo(edit, after, ...now);
+    yield changedSetting(edit, added, [before, ...items(before)], name, after);
   }
 }
 
@@ -102,7 +103,7 @@ function* readList(edit, name, before, after) {
 function scalar(looser) {
   return function* (edit, name, before, after) {
     if ((after === undefined || after.own) && looser(before?.value, after?.value)) {
-      yield changedSetting(edit, addedTo(edit, after), [before], name);
+      yield changedSetting(edit, addedTo(edit, after), [before], name, after);
     }
   };
 }

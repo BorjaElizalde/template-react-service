@@ -37,8 +37,10 @@ const IN_THE_LIST =
 
 // A config entry that may switch a check off, which needs a reason. addedLines holds the lines
 // the edit adds to the entry, on or above one of which its reason goes; a removed entry has none.
-export function loosening(text, addedLines) {
-  return { text, addedLines };
+// head is the first line of the ESLint entry or the list that holds it, above which its reason
+// may go too.
+export function loosening(text, addedLines, head) {
+  return { text, addedLines, head };
 }
 
 // The lines the edit adds among those the edited file writes these settings on.
@@ -48,9 +50,13 @@ export function addedTo(edit, ...settings) {
 }
 
 // A loosening named by the first line the edit adds to what decides it now, else by a line the
-// edit removed from what held the check before, else by the setting's name.
-export function changedSetting(edit, added, before, name) {
-  if (added.length > 0) return loosening(`added \`${short(edit.new[added[0]])}\``, added);
+// edit removed from what held the check before, else by the setting's name. holder is the ESLint
+// entry or the setting that holds what the edit adds.
+export function changedSetting(edit, added, before, name, holder) {
+  if (added.length > 0) {
+    const head = holder?.own ? holder.lines[0] : undefined;
+    return loosening(`added \`${short(edit.new[added[0]])}\``, added, head);
+  }
   const removed = new Set(edit.removed.map((line) => line.trim()));
   const at = before
     .flatMap((each) => each?.lines ?? [])
@@ -135,6 +141,7 @@ function reasoned(found, beside, anywhere) {
   if (found.addedLines.length === 0) {
     return reasonForm(anywhere.map((each) => each.body).join('\n'));
   }
+  if (found.head !== undefined && reasonForm(commentsAbove(beside, found.head))) return true;
   return found.addedLines.some(
     (at) => reasonForm(commentOn(beside, at)) || reasonForm(commentsAbove(beside, at)),
   );

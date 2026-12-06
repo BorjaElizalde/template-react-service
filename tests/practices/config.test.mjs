@@ -311,6 +311,95 @@ cases(
   (want, old, fresh) => answers(writeCall(ESLINT, fresh, old), want),
 );
 
+const SEED_WHY = `no-console: the seed script prints its progress. ${TRIED}`;
+const BOOT_WHY = `no-console: the boot banner prints before the logger loads. ${TRIED}`;
+const offEntry = (file) =>
+  `  {\n    files: ['${file}'],\n    rules: { 'no-console': 'off' },\n  },\n`;
+const reasonLine = (why, indent = '  ') => `${indent}// ${why}\n`;
+const eslintWith = (...lines) =>
+  `${BASE_IMPORT}export default [\n  ...base,\n${lines.join('')}];\n`;
+const SEED = offEntry('scripts/seed.ts');
+const REASONED_BOOT = eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'));
+const KNIP_LIST =
+  "import base from './knip.base.js';\n\nexport default {\n  ...base,\n  ignore: [\n" +
+  '    ...base.ignore,\n  ],\n};\n';
+const GENERATED_REASON = `  // The client is generated. ${TRIED}\n`;
+const knipListed = (...items) =>
+  KNIP_LIST.replace('  ignore: [\n', `${GENERATED_REASON}  ignore: [\n`).replace(
+    '    ...base.ignore,\n',
+    `    ...base.ignore,\n${items.map((item) => `    '${item}',\n`).join('')}`,
+  );
+
+cases(
+  'a reason above the first line of an ESLint entry or a list of several lines',
+  [
+    [
+      'a new entry, with its reason above its first line',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(reasonLine(SEED_WHY), SEED),
+    ],
+    [
+      'a new entry, with its reason above its files',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(SEED.replace('    files', `${reasonLine(SEED_WHY, '    ')}    files`)),
+    ],
+    [
+      'a new entry, with its reason above its rules',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(SEED.replace('    rules', `${reasonLine(SEED_WHY, '    ')}    rules`)),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with a new reason above it',
+      REMIND,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), reasonLine(SEED_WHY), SEED),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with its reason written again',
+      SILENT,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), reasonLine(BOOT_WHY), SEED),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with no reason',
+      STOP,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), SEED),
+    ],
+    [
+      'the files of a reasoned entry widened, with its old reason above its first line',
+      STOP,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/**')),
+    ],
+    [
+      'a path added in a list, with the reason above the list',
+      REMIND,
+      'knip.js',
+      KNIP_LIST,
+      knipListed('src/generated/**'),
+    ],
+    [
+      'a path added in a list, with an old reason above the list',
+      STOP,
+      'knip.js',
+      knipListed('src/generated/**'),
+      knipListed('src/generated/**', 'src/legacy/**'),
+    ],
+  ],
+  (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
+);
+
 // A project's own config before the README's merge step, and the same config merged into the
 // template's: each rule or option it drops is one the base sets for the same files.
 const OWN_ESLINT =
