@@ -1375,6 +1375,13 @@ cases(
       '\t$(BIN)/eslint --max-warnings 0',
       `\t# lint: ${REASON}\n\t$(BIN)/eslint --max-warnings 9999`,
     ],
+    [
+      'a higher warning limit, with a reason above that starts with eslint',
+      REMIND,
+      MAKEFILE,
+      '\t$(BIN)/eslint --max-warnings 0',
+      `\t# eslint: ${REASON}\n\t$(BIN)/eslint --max-warnings 9999`,
+    ],
     ['the warning limit removed', STOP, MAKEFILE, '--max-warnings 0 ', ''],
     ...VITEST_FLAGS.map((flag) => [
       `${flag} on the Vitest recipe`,
@@ -1719,6 +1726,12 @@ cases(
       REMIND,
       '        entry: node_modules/.bin/eslint --fix --max-warnings 0 ',
       `        # max-warnings: ${REASON}\n        entry: node_modules/.bin/eslint --fix `,
+    ],
+    [
+      'the warning limit dropped from ESLint, with a reason above that starts with eslint',
+      REMIND,
+      '        entry: node_modules/.bin/eslint --fix --max-warnings 0 ',
+      `        # eslint: ${REASON}\n        entry: node_modules/.bin/eslint --fix `,
     ],
     [
       'a make whose failure a shell lets pass',
@@ -2077,6 +2090,11 @@ cases(
       REMIND,
       `# The client is generated. ${TRIED}\nsrc/generated/\n`,
     ],
+    [
+      'a path with a reason above that starts with eslint',
+      REMIND,
+      `# eslint reads the generated client, which Prettier would rewrite. ${TRIED}\nsrc/generated/\n`,
+    ],
     ['a comment alone', REMIND, '# The files Prettier leaves as written.\n'],
   ],
   (want, content) => answers(writeCall('.prettierignore', content), want),
@@ -2179,6 +2197,12 @@ cases(
       REMIND,
       FIXTURES,
       `# docs: ${REASON}\npaths = ['''^tests/fixtures/''', '''^docs/''']`,
+    ],
+    [
+      'a path an allowlist gains, with a reason above that starts with global',
+      REMIND,
+      FIXTURES,
+      `# global docs: ${REASON}\npaths = ['''^tests/fixtures/''', '''^docs/''']`,
     ],
     [
       'a path an allowlist gains, with the reason above the allowlist',

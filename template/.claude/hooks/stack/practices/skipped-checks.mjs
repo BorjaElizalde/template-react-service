@@ -1,4 +1,5 @@
 // From the react-service template: change the template, not this copy.
+import { eslintDirective } from './directives.mjs';
 import { reasonForm, reasonSteps, short, stop } from './practice.mjs';
 import { commentOn, commentsAbove, lineOf, ts } from './source.mjs';
 
@@ -9,10 +10,9 @@ const WHERE_THE_REASON_GOES =
   'The reason goes after the directive, in the same comment: ESLint reads it after ` -- `. When' +
   ' that line would pass 100 columns, it goes on the comment lines directly above, and the line' +
   ' keeps only the directive. `// prettier-ignore` must stand alone, so its reason always goes' +
-  ' above.\n';
+  ' above. In JSX, a comment line is `{/* <reason> */}`.\n';
 
-const ESLINT_DISABLE = /^eslint-disable(-next-line|-line)?(?![\w-])/;
-const ESLINT_DESCRIPTION = /\s-{2,}\s/;
+const ESLINT_DISABLE = /^eslint-disable(-next-line|-line)?$/;
 const COVERAGE_HINT = /^(v8|c8|istanbul)\s+ignore\s+(?!stop\b|end\b)\w+(\s+\d+)?/;
 const TEST_RUNNERS = new Set(['it', 'test', 'describe', 'suite', 'bench']);
 const TEST_SKIPS = new Set(['skip', 'skipIf', 'runIf', 'todo', 'fails', 'only', 'fixme']);
@@ -35,7 +35,9 @@ export function* check(edit, source) {
 function* commentSkips(edit, source) {
   for (const found of source.comments) {
     if (!adds(edit, found.start, found.end)) continue;
-    const form = commentForm(found.body, commentsAbove(source.comments, found.start));
+    const above = commentsAbove(source.comments, found.start);
+    const eslint = eslintDirective(found);
+    const form = eslint ? eslintForm(eslint, above) : commentForm(found.body, above);
     if (form) yield [found.start, form];
   }
 }
@@ -46,19 +48,16 @@ function adds(edit, start, end) {
 }
 
 // The form a stop shows for a skip that lacks its rule or reason; null when nothing lacks.
+function eslintForm({ label, value, description }, above) {
+  const reasoned = reasonForm(description) || reasonForm(above);
+  if (ESLINT_DISABLE.test(label)) {
+    return value && reasoned ? null : `// ${label} <rule> -- <reason>`;
+  }
+  if (label === 'eslint' && value && !reasoned) return '/* eslint <rule>: <setting> -- <reason> */';
+  return null;
+}
+
 function commentForm(body, above) {
-  const disable = ESLINT_DISABLE.exec(body);
-  if (disable) {
-    const [directive, ...description] = body.split(ESLINT_DESCRIPTION);
-    const names = directive.slice(disable[0].length).trim();
-    if (names && (reasonForm(description.join(' -- ')) || reasonForm(above))) return null;
-    return `// ${disable[0]} <rule> -- <reason>`;
-  }
-  if (/^eslint\s+\S/.test(body)) {
-    const [, ...description] = body.split(ESLINT_DESCRIPTION);
-    if (reasonForm(description.join(' -- ')) || reasonForm(above)) return null;
-    return '/* eslint <rule>: <setting> -- <reason> */';
-  }
   if (/^@ts-ignore\b/.test(body)) {
     return (
       '// @ts-expect-error <reason>  (TypeScript reports an @ts-expect-error that hides no' +
