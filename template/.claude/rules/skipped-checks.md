@@ -3,6 +3,8 @@ paths:
   - "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
   - "**/knip.json"
   - "**/.jscpd.json"
+  - "**/Makefile"
+  - "**/*.mk"
   - ".prettierignore"
   - ".gitleaksignore"
   - ".gitleaks.toml"

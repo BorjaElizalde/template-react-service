@@ -72,7 +72,7 @@ export function branchReadings(reads) {
   return found;
 }
 
-function chosen(branches) {
+export function chosen(branches) {
   widest = Math.max(widest, branches.length);
   return branches[Math.min(branch, branches.length - 1)];
 }

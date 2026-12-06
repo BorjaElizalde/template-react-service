@@ -49,7 +49,7 @@ const VITEST_INCLUDE = held([held('**/*.{test,spec}.{js,jsx,ts,tsx,cjs,cts,mjs,m
 const VITEST_LOOSE = ['passWithNoTests', 'allowOnly', 'dangerouslyIgnoreUnhandledErrors'];
 const TAG_LOOSE = ['skip', 'todo', 'fails', 'only'];
 // The least size of a copy that jscpd reports when its config sets none.
-const JSCPD_LEAST = { minLines: 5, minTokens: 50 };
+export const JSCPD_LEAST = { minLines: 5, minTokens: 50 };
 const EVERY_FORMAT = held([held('*')]);
 const LEVELS = new Map([
   ['off', 0],
@@ -72,7 +72,7 @@ export function* skipList(edit, name, before, after, cover = covers) {
 }
 
 // A list of names the tool skips, such as dependencies or class methods.
-function* nameList(edit, name, before, after) {
+export function* nameList(edit, name, before, after) {
   const old = new Set(items(before).map(canonical));
   for (const item of items(after)) {
     if (item.own && !old.has(canonical(item))) {
@@ -83,7 +83,7 @@ function* nameList(edit, name, before, after) {
 
 // A list of paths the tool reads: it loosens when it stops covering a path it covered before,
 // whichever file the list comes from.
-function* readList(edit, name, before, after) {
+export function* readList(edit, name, before, after) {
   const now = items(after);
   const patterns = now.map((each) => each.value).filter((each) => typeof each === 'string');
   const kept = new Set(now.map(canonical));
@@ -108,15 +108,15 @@ function scalar(looser) {
   };
 }
 
-const checkSwitch = scalar((was, is) =>
+export const checkSwitch = scalar((was, is) =>
   is === false ? was !== false : was === true && is !== true,
 );
-const looseSwitch = scalar((was, is) => is === true && was !== true);
+export const looseSwitch = scalar((was, is) => is === true && was !== true);
 const threshold = scalar((was, is) => typeof was === 'number' && !(is >= was));
-const count = scalar((was, is) => retries(is) > (retries(was) ?? 0));
+export const count = scalar((was, is) => retries(is) > (retries(was) ?? 0));
 const level = scalar((was, is) => LEVELS.get(is) < (LEVELS.get(was) ?? 2));
 // A test filter, which any new value narrows.
-const filter = scalar(
+export const filter = scalar(
   (was, is) => is !== undefined && canonical(held(is)) !== canonical(held(was)),
 );
 // Playwright's forbidOnly, which lets `.only` pass when false or unset. A value the check cannot
@@ -127,10 +127,28 @@ const forbidSwitch = scalar((was, is) =>
 // jscpd's exitCode, which fails the gate on a copy unless it is 0, as it is when unset.
 const exitCode = scalar((was, is) => failsWith(was) && !failsWith(is));
 // jscpd's least size of a copy, which lets more copies pass when it is higher.
-const least = (unset) => scalar((was, is) => is > (was ?? unset));
+export const least = (unset) => scalar((was, is) => is > (was ?? unset));
+// The most findings a checker lets pass, such as ESLint's --max-warnings: a higher one loosens
+// it, and so does none, or one the check cannot read.
+export const ceiling = (unset) => scalar((was, is) => limit(is, unset) > limit(was, unset));
+// jscpd's --exit-code, which takes the place of the config's exitCode: a code that does not fail
+// loosens it. Given with no code, it is 1.
+export const exitCodeFlag = scalar(
+  (was, is) =>
+    is !== undefined && !failsWith(given(is)) && (was === undefined || failsWith(given(was))),
+);
 
 function failsWith(code) {
   return typeof code === 'number' && code !== 0;
+}
+
+function limit(value, unset) {
+  if (value === undefined) return unset;
+  return typeof value === 'number' && value >= 0 ? value : Infinity;
+}
+
+function given(code) {
+  return code === true ? 1 : code;
 }
 
 // Vitest's retry: a count, or an object whose count is 0 when it has none.
