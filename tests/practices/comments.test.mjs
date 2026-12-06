@@ -52,6 +52,11 @@ cases(
     ['in a Makefile', 'Makefile', '# The dev server.\ndev:\n\tvite\n'],
     ['in a make fragment', 'deploy.mk', '# The bucket.\nBUCKET := web\n'],
     ['in YAML', 'config/app.yaml', 'name: web # the public name\n'],
+    [
+      'in YAML, starting with a word ESLint reads in a script',
+      'config/app.yaml',
+      '# eslint never reads this file.\nname: web\n',
+    ],
     ['in .prettierignore, above a reasoned path', '.prettierignore', '# The generated client.\n'],
   ],
   (rel, content) => answers(editCall(rel, '', content), REMIND),

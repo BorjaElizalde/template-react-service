@@ -21,6 +21,7 @@ const LOG = "console.log('ready');";
 const WRONG = "export const count: number = 'three';";
 const A_TEST = "it('adds an order', () => {});";
 const IMPORTS = "import { describe, it, test } from 'vitest';\n";
+const component = (body) => `export function Orders() {\n  return (\n    ${body}\n  );\n}\n`;
 
 cases(
   'an ESLint directive above a line',
@@ -82,6 +83,21 @@ cases(
     ],
     ['eslint-enable, which skips nothing', SILENT, `${LOG}\n/* eslint-enable no-console */`],
     ['a global declared for ESLint', SILENT, `/* global process */\n${LOG}`],
+    [
+      'a line comment that starts with eslint, which ESLint reads as no directive',
+      REMIND,
+      `// eslint needs the parser option for this file\n${LOG}`,
+    ],
+    [
+      'eslint-disable in a line comment, which ESLint does not read',
+      REMIND,
+      `// eslint-disable no-console\n${LOG}`,
+    ],
+    [
+      'eslint-disable in a doc comment, which ESLint does not read',
+      REMIND,
+      `/** eslint-disable no-console */\n${LOG}`,
+    ],
   ],
   (want, content) => answers(editCall(MODULE, LOG, content), want),
 );
@@ -103,6 +119,17 @@ cases(
       'code between the reason and the directive',
       STOP,
       `// The boot banner prints before the logger exists. ${TRIED}\nconst ready = true;`,
+    ],
+    ['a reason whose first word is exported', REMIND, `// exported for the tests. ${TRIED}`],
+    [
+      'a reason whose second line starts with global',
+      REMIND,
+      `// The boot banner prints before the\n// global logger exists. ${TRIED}`,
+    ],
+    [
+      'a reason whose second line starts with eslint',
+      REMIND,
+      `// The boot banner prints before the logger exists, and\n// eslint has no logger rule for it. ${TRIED}`,
     ],
   ],
   (want, above) =>
@@ -144,6 +171,11 @@ cases(
       'the reason on the lines above',
       REMIND,
       `// The matrix reads as rows.\n// ${TRIED}\n// prettier-ignore`,
+    ],
+    [
+      'another directive between the reason and it',
+      REMIND,
+      `// The matrix reads as rows.\n// ${TRIED}\n// @ts-expect-error ${REASON}\n// prettier-ignore`,
     ],
   ],
   (want, directive) =>
@@ -242,10 +274,38 @@ cases(
       SILENT,
       '<main>\n      // eslint-disable-next-line\n    </main>',
     ],
+    [
+      'the reason in a JSX comment above',
+      REMIND,
+      `<main>\n      {/* ${REASON} */}\n      {/* eslint-disable-next-line react/no-danger */}\n      <p />\n    </main>`,
+    ],
+    [
+      'the reason in a JSX comment above prettier-ignore',
+      REMIND,
+      `<main>\n      {/* The matrix reads as rows. ${TRIED} */}\n      {/* prettier-ignore */}\n      <p />\n    </main>`,
+    ],
+    [
+      'the reason in a JSX comment over two lines',
+      REMIND,
+      `<main>\n      {/* The matrix reads as rows.\n          ${TRIED} */}\n      {/* prettier-ignore */}\n      <p />\n    </main>`,
+    ],
+    [
+      'the reason in a JSX comment beside markup',
+      STOP,
+      `<main>\n      <p>{/* The matrix reads as rows. ${TRIED} */}</p>\n      {/* prettier-ignore */}\n      <p />\n    </main>`,
+    ],
   ],
-  (want, markup) => {
-    const component = (body) => `export function Orders() {\n  return (\n    ${body}\n  );\n}\n`;
-    answers(editCall(APP, component('<main />'), component(markup)), want);
+  (want, markup) => answers(editCall(APP, component('<main />'), component(markup)), want),
+);
+
+cases(
+  'what a stop says in JSX',
+  [['prettier-ignore', '{/* prettier-ignore */}', 'In JSX, a comment line is `{/* <reason> */}`']],
+  (directive, words) => {
+    const markup = `<main>\n      ${directive}\n      <p />\n    </main>`;
+    const text = says(editCall(APP, component('<main />'), component(markup)));
+    assert.ok(text.includes(`\`${directive}\``), text);
+    assert.ok(text.includes(words), text);
   },
 );
 

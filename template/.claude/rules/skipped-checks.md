@@ -17,13 +17,14 @@ paths:
 
 # Skipped checks
 
-- TypeScript's skipped checks are an ESLint directive (`eslint-disable`,
-  `eslint-disable-next-line`, `eslint-disable-line`, or a rule set in an `/* eslint ... */`
-  comment), `@ts-expect-error`, `@ts-nocheck`, `// prettier-ignore`, a coverage hint
-  (`/* v8 ignore ... */`, or the same with `istanbul` or `c8`), a skipped test (`.skip`, `.skipIf`,
-  `.runIf`, `.todo`, `.fails` or `.only` on `it`, `test` or `describe`, or Playwright's `.fixme`),
-  and `// jscpd:ignore-start` through `// jscpd:ignore-end` around a copy. The docs to read first
-  are those of ESLint, typescript-eslint, TypeScript, Prettier, Vitest, knip and jscpd
+- TypeScript's skipped checks are an ESLint directive (`eslint-disable-next-line`,
+  `eslint-disable-line`, `/* eslint-disable */`, or a rule set in `/* eslint ... */`; ESLint reads
+  the last two only in a `/* */` comment), `@ts-expect-error`, `@ts-nocheck`,
+  `// prettier-ignore`, a coverage hint (`/* v8 ignore ... */`, or the same with `istanbul` or
+  `c8`), a skipped test (`.skip`, `.skipIf`, `.runIf`, `.todo`, `.fails` or `.only` on `it`,
+  `test` or `describe`, or Playwright's `.fixme`), and `// jscpd:ignore-start` through
+  `// jscpd:ignore-end` around a copy. The docs to read first are those of ESLint,
+  typescript-eslint, TypeScript, Prettier, Vitest, knip and jscpd
 - Never write `@ts-ignore`: TypeScript reports an `@ts-expect-error` that hides no error, and
   never an `@ts-ignore`, which then stays after its reason is gone
 - An ESLint directive names its rules, and ESLint reads the reason after ` -- `. TypeScript, the
@@ -31,7 +32,7 @@ paths:
   reason after ` -- ` too. Prettier reads `// prettier-ignore` only when it stands alone, so its
   reason goes on the comment lines above. A test call takes no reason, so a skipped test's reason
   goes on the comment lines above it, and says the outside condition that makes the test
-  impossible here
+  impossible here. In JSX, a comment line is `{/* <reason> */}`
 - The line length is 100 columns. For example, a reason too long for its line:
   ```typescript
   // The boot banner prints before the logger module loads.

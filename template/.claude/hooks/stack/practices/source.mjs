@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import { eslintDirective } from './directives.mjs';
+
 const require = createRequire(import.meta.url);
 export const CHECKOUT = new URL('../../../..', import.meta.url);
 
@@ -33,13 +35,13 @@ const SCRIPT_KINDS = {
   jsonc: 'JSON',
 };
 
-// A comment that tells a tool something, rather than a reader.
-const DIRECTIVE =
-  /^(eslint\b|globals?\s|exported\s|@ts-|prettier-ignore|(v8|c8|istanbul)\s+ignore\b|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
+// The comments that tell a tool other than ESLint something, rather than a reader.
+const MARKER =
+  /^(@ts-|prettier-ignore|(v8|c8|istanbul)\s+ignore\b|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
 const QUOTED = /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/g;
 
 // A comment: its text as written, its words without its marks, its first and last line, and
-// whether it starts its line.
+// whether it stands alone on its lines.
 function comment(text, body, start, end, alone) {
   return { text, body, start, end, alone };
 }
@@ -112,16 +114,18 @@ function trailingCommentsCanFollow(token) {
   return true;
 }
 
+// A comment stands alone when nothing else is on its lines but, as in JSX, braces around it.
 function commentAt(file, pos, end) {
   const text = file.text.slice(pos, end);
   const start = file.getLineAndCharacterOfPosition(pos).line;
-  const lineStart = file.getLineStarts()[start];
+  const before = file.text.slice(file.getLineStarts()[start], pos).trim();
+  const after = file.text.slice(end, file.getLineEndOfPosition(end)).trim();
   return comment(
     text,
     text.startsWith('//') ? text.slice(2).trim() : blockBody(text),
     start,
     file.getLineAndCharacterOfPosition(end).line,
-    file.text.slice(lineStart, pos).trim() === '',
+    before === '' || (before === '{' && after === '}'),
   );
 }
 
@@ -149,8 +153,10 @@ function hashComment(line) {
   return match ? match[1].trim() : null;
 }
 
+// A comment a tool reads. Of the files whose comments start with `#`, gitleaks alone reads one.
 export function isDirective(found) {
-  return DIRECTIVE.test(found.body);
+  if (found.text.startsWith('#')) return found.text.includes('gitleaks:allow');
+  return eslintDirective(found) !== null || MARKER.test(found.body);
 }
 
 export function isPlain(found) {
@@ -163,14 +169,15 @@ export function commentOn(comments, at) {
   return found ? found.body : '';
 }
 
-// The words of the comment lines directly above a line, where a reason goes that does not fit on it.
+// The words of the comment lines directly above a line, where a reason goes that does not fit on
+// it. The walk passes over a directive, whose words are for its tool.
 export function commentsAbove(comments, at) {
   const above = [];
   let line = at - 1;
   for (;;) {
-    const found = comments.find((each) => each.end === line && each.alone && !isDirective(each));
+    const found = comments.find((each) => each.end === line && each.alone);
     if (!found) break;
-    above.unshift(found.body);
+    if (!isDirective(found)) above.unshift(found.body);
     line = found.start - 1;
   }
   return above.join('\n');
