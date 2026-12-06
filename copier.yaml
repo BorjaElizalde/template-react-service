@@ -16,6 +16,11 @@ _skip_if_exists:
   - knip.js
   - vitest.config.ts
 
+# Copier prints it after each copy, and cannot tell whether the folder held files before it.
+_message_after_copy: >-
+  If this folder held files before this copy, finish the copy by hand, as "A first copy into a
+  repository with files" in the template's README says.
+
 package_name:
   type: str
   help: The application's npm package name (e.g. web-app)

@@ -979,6 +979,7 @@ const MERGED_KNIP =
 const OWN_MAKEFILE =
   'lint:\n\tnpx eslint src\n\ntest:\n\tnpx vitest run\n\ngate: lint test\n\nrun:\n\t@echo run\n';
 const MERGED_MAKEFILE = 'include react.mk\n\nrun:\n\t@echo run\n';
+const FIRST_COPY = 'A first copy into a repository with files';
 
 async function checkAFirstCopyIntoAProject(t, out, versions, project) {
   const existing = join(out, 'existing');
@@ -992,23 +993,34 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
     'knip.json': OWN_KNIP,
     'vitest.config.ts': 'export default {};\n',
   };
-  writeFiles(existing, own);
-  copier(
-    'copy',
-    '--data',
-    'issues_repo=acme/tasks',
-    '--data',
-    'package_name=svc',
-    versions,
-    existing,
+  const replaced = '.claude/rules/testing.md';
+  writeFiles(existing, { ...own, [replaced]: "# Testing\n\nThe project's own rule.\n" });
+  const halfCopied = join(out, 'half-copied');
+  cpSync(existing, halfCopied, { recursive: true });
+  await t.test(
+    'a first copy with no terminal and no --overwrite stops at the first file it would replace',
+    () => {
+      const { ok, output } = copyWithNoTerminal(versions, halfCopied);
+      assert.ok(!ok, output);
+      assert.ok(output.includes('Consider using `--overwrite`'), output);
+    },
   );
+  const { ok, output } = copyWithNoTerminal(versions, existing, '--overwrite');
   await t.test("a first copy keeps the project's own Makefile, manifest and tool settings", () => {
+    assert.ok(ok, output);
     const kept = Object.fromEntries(
       Object.keys(own).map((name) => [name, readFileSync(join(existing, name), 'utf8')]),
     );
     assert.deepEqual(kept, own);
     const missing = TEMPLATE_BASES.filter((name) => !existsSync(join(existing, name)));
     assert.deepEqual(missing, []);
+  });
+  await t.test('a first copy with --overwrite replaces a file the template writes', () => {
+    assert.ok(sameBytes(join(existing, replaced), join(ROOT, 'template', replaced)));
+  });
+  await t.test("a first copy names the README's section on the merge by hand", () => {
+    assert.ok(output.includes(`"${FIRST_COPY}"`), output);
+    assert.ok(lines(join(ROOT, 'README.md')).includes(`### ${FIRST_COPY}`));
   });
   git(existing, 'init', '-q');
   symlinkSync(join(project, 'node_modules'), join(existing, 'node_modules'));
@@ -1115,6 +1127,14 @@ function commit(repository, message) {
 function copier(command, ...args) {
   const options = typeof args.at(-1) === 'object' ? args.pop() : {};
   run('uvx', ['--quiet', 'copier', command, '--quiet', '--defaults', ...args], options);
+}
+
+// The copy as the README gives it to a session, which has no terminal: Copier prints its log and
+// its message after the copy, which --quiet would hide.
+function copyWithNoTerminal(versions, project, ...flags) {
+  const answers = ['--data', 'issues_repo=acme/tasks', '--data', 'package_name=svc'];
+  const copy = ['--quiet', 'copier', 'copy', '--defaults', ...flags, ...answers];
+  return outcome('uvx', [...copy, versions, project]);
 }
 
 function lines(file) {

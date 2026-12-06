@@ -49,8 +49,9 @@ gh auth login
 
 ## Apply and update
 
-Apply this template alone, never `template-agentic` beside it. Copy the newest release, then update
-to each new one:
+Apply this template alone, never `template-agentic` beside it. In a repository that already has
+files, read [A first copy into a repository with files](#a-first-copy-into-a-repository-with-files)
+first. Copy the newest release, then update to each new one:
 
 ```bash
 uvx copier copy https://github.com/BorjaElizalde/template-react-service.git .
@@ -68,16 +69,48 @@ commit it.
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
 `renovate.json`, `.claude/memory/MEMORY.md` and `.claude/settings.project.json`. A first copy keeps
-the ones the repository already has. Merge the template's copy into each, from `template/` at the
-release's tag. Then delete each target, setting and rule that the template already defines. Do the
-same when an update brings a target the `Makefile` already has. A first copy writes the template's
-`.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave
-out those it already runs. Move the hooks of a tool that sets `core.hooksPath`, such as husky,
-there too, then remove the tool and unset `core.hooksPath` in each clone, since `make claude` stops
-while it is set.
+the ones the repository already has. When an update brings a target that the `Makefile` already
+has, delete the `Makefile`'s.
 
 Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
 [Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
+
+### A first copy into a repository with files
+
+A first copy into a repository that already has files replaces some of them, keeps others and adds
+files beside them, and `make gate` runs only after a merge by hand. Commit the repository's files
+before the copy, so that `git status` and `git diff` then show what the copy changed.
+
+Run the copy at a terminal. Copier asks before it replaces each file that the template writes and
+the repository has, such as `.claude/settings.json`, a rule in `.claude/rules/` or
+`.github/workflows/gate.yaml`: answer yes, since the template owns these files and each update
+changes them. With no terminal, as in a Claude session, Copier stops at its first question. Give
+such a copy `--defaults --overwrite`, and `--data` for `issues_repo` and `package_name`, which have
+no default. With `--defaults` alone, Copier stops at the first file it would replace and leaves the
+repository half copied.
+
+Then merge by hand, in three parts. `make claude` and `make gate` run once the `Makefile` includes
+`react.mk`, and the merge is done when `make gate` passes.
+
+- **The files the template writes once**: merge the template's copy into each one the copy kept,
+  from `template/` at the release's tag, where `package.json` is `package.json.jinja`. The
+  `Makefile` gets `include react.mk`, and `package.json` each package of the template's
+  `devDependencies`, such as `jscpd`, since `make gate` runs them.
+- **The replaced files**: put what the project still needs from each, as `git diff` shows it, in
+  the project's own files, as [Extend](#extend) says. A rule's text goes in a rule under another
+  name, Claude Code settings and hooks in `.claude/settings.project.json`, and a CI job or step in
+  a workflow of the project's own. A `paths-ignore` entry of the Gate workflow is an answer to
+  `gate_paths_ignore`. The copy writes the template's `.pre-commit-config.yaml`: put the
+  repository's own commit hooks back after `template-hooks`, and leave out those it already runs.
+  Move the hooks of a tool that sets `core.hooksPath`, such as husky, there too, then remove the
+  tool and unset `core.hooksPath` in each clone, since `make claude` stops while it is set.
+- **The duplicates**: delete each file, target, npm script, setting and rule of the project's that
+  does what one of the template's does, once what the project still needs from it is in the
+  project's own files. Of two config files for one tool, the tool reads one and ignores the other:
+  knip reads `knip.json` before `knip.js`, Prettier `.prettierrc.json` before `.prettierrc.yaml`,
+  and Renovate `renovate.json` before `.github/renovate.json`. In `.claude/`, the skills, agents,
+  rules and hooks of an older harness that do what the template's do under other names are
+  duplicates too.
 
 ## Run the sessions
 
