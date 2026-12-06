@@ -147,14 +147,19 @@ function reasoned(found, beside, anywhere) {
   );
 }
 
-export function* preCommitLoosenings(edit) {
-  for (const at of addedLines(edit)) {
+// A pre-commit file judged by line: the lines unread names before and after the edit, or each line
+// when the reader read none of the file.
+export function* preCommitLoosenings(edit, unread) {
+  for (const at of addedLines(edit).filter((each) => unread?.after.has(each) ?? true)) {
     const line = edit.new[at];
     if ((HOOK_FILTER.test(line) && narrowsOldChecks(edit, at)) || HOOK_SKIP.test(line)) {
       yield loosening(`added \`${short(line)}\``, [at]);
     }
   }
-  for (const line of removedLinesToJudge(edit)) {
+  const earlier = unread && new Set([...unread.before].map((at) => edit.old[at].trim()));
+  for (const line of removedLinesToJudge(edit).filter(
+    (each) => earlier?.has(each.trim()) ?? true,
+  )) {
     if (HOOK_RUN.test(line)) yield loosening(`removed \`${short(line)}\``, []);
   }
 }

@@ -5,6 +5,8 @@ paths:
   - "**/.jscpd.json"
   - "**/Makefile"
   - "**/*.mk"
+  - "**/.pre-commit-config.yaml"
+  - "**/pre-commit.base.yaml"
   - ".prettierignore"
   - ".gitleaksignore"
   - ".gitleaks.toml"

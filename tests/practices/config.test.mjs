@@ -1671,6 +1671,212 @@ cases(
   (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
 );
 
+const BASE_HOOKS = templateFile('pre-commit.base.yaml');
+const TYPECHECK_ENTRY = 'entry: make --silent typecheck';
+const OWN_FILES = `${TEMPLATE_HOOKS}${OWN_HOOK}        files: ^src/\n`;
+const GENERATED_COMMENT = `# The client is generated. ${TRIED}`;
+const OWN_EXCLUDED = `${TEMPLATE_HOOKS}      ${GENERATED_COMMENT}\n${OWN_HOOK}        exclude: ^src/generated/\n`;
+
+cases(
+  "the template's commit hooks, read as pre-commit runs them",
+  [
+    ['a hook that runs true', STOP, TYPECHECK_ENTRY, 'entry: "true"'],
+    [
+      'a hook that runs true, with the reason above',
+      REMIND,
+      `        ${TYPECHECK_ENTRY}`,
+      `        # typecheck: ${REASON}\n        entry: "true"`,
+    ],
+    ['the file types narrowed', STOP, 'types_or: [ts, tsx]', 'types_or: [python]'],
+    [
+      'the file types narrowed, with the reason above',
+      REMIND,
+      '        types_or: [ts, tsx]',
+      `        # typecheck: ${REASON}\n        types_or: [python]`,
+    ],
+    [
+      'a hook moved to the push',
+      STOP,
+      '        pass_filenames: false\n      - id: dead-code',
+      '        pass_filenames: false\n        stages: [pre-push]\n      - id: dead-code',
+    ],
+    [
+      'a hook moved to the push, with the reason above',
+      REMIND,
+      '        pass_filenames: false\n      - id: dead-code',
+      `        pass_filenames: false\n        # typecheck: ${REASON}\n        stages: [pre-push]\n      - id: dead-code`,
+    ],
+    ['the warning limit dropped from ESLint', STOP, '--fix --max-warnings 0 ', '--fix '],
+    [
+      'the warning limit dropped from ESLint, with the reason above',
+      REMIND,
+      '        entry: node_modules/.bin/eslint --fix --max-warnings 0 ',
+      `        # max-warnings: ${REASON}\n        entry: node_modules/.bin/eslint --fix `,
+    ],
+    [
+      'a make whose failure a shell lets pass',
+      STOP,
+      TYPECHECK_ENTRY,
+      "entry: bash -c 'make --silent typecheck || true'",
+    ],
+    ['a flag that changes nothing', SILENT, '--no-warn-ignored', '--no-warn-ignored --cache'],
+    ['a hook renamed', SILENT, '- id: typecheck', '- id: types'],
+  ],
+  (want, old, fresh) => answers(editCall('pre-commit.base.yaml', old, fresh, BASE_HOOKS), want),
+);
+
+cases(
+  "a project's commit hooks, read as pre-commit runs them",
+  [
+    ["the project's hook renamed", SILENT, OWN_FILES, '- id: own', '- id: own-checks'],
+    ["the project's hook widened", SILENT, OWN_FILES, 'files: ^src/', 'files: ^(src|tests)/'],
+    [
+      "the project's hook narrowed",
+      STOP,
+      OWN_FILES.replace('^src/', '^(src|tests)/'),
+      'files: ^(src|tests)/',
+      'files: ^src/',
+    ],
+    [
+      "the project's hook whose failure a shell lets pass",
+      STOP,
+      OWN_FILES,
+      'entry: node scripts/own.mjs',
+      "entry: bash -c 'node scripts/own.mjs || true'",
+    ],
+    [
+      "a reason the edit writes above the hook's id, for an exclude it adds in the hook",
+      REMIND,
+      OWN_FILES,
+      `      - id: own\n        entry: node scripts/own.mjs\n        language: system\n        files: ^src/\n`,
+      `      ${GENERATED_COMMENT}\n      - id: own\n        entry: node scripts/own.mjs\n        language: system\n        files: ^src/\n        exclude: ^src/generated/\n`,
+    ],
+    [
+      "an old reason above the hook's id, for an exclude the edit widens",
+      STOP,
+      OWN_EXCLUDED,
+      'exclude: ^src/generated/',
+      'exclude: ^src/',
+    ],
+    [
+      'a new hook at the manual stage',
+      SILENT,
+      TEMPLATE_HOOKS,
+      'files\n',
+      `files\n${OWN_HOOK}        stages: [manual]\n`,
+    ],
+    [
+      'a new hook that excludes a folder',
+      STOP,
+      TEMPLATE_HOOKS,
+      'files\n',
+      `files\n${OWN_HOOK}        exclude: ^src/generated/\n`,
+    ],
+    [
+      'a new hook whose failure a shell lets pass',
+      STOP,
+      TEMPLATE_HOOKS,
+      'files\n',
+      "files\n      - id: own\n        entry: bash -c 'node scripts/own.mjs || true'\n",
+    ],
+  ],
+  (want, file, old, fresh) => answers(editCall('.pre-commit-config.yaml', old, fresh, file), want),
+);
+
+const ANCHORED = `x-generated: &generated ^src/generated/\n${OWN_FILES}`;
+const OTHER_HOOK =
+  '      - id: other\n        entry: node scripts/other.mjs\n        language: system\n';
+
+cases(
+  'a commit hook shape the reader does not read, judged by line',
+  [
+    [
+      'an exclude given through an alias, for an old hook',
+      STOP,
+      OWN_FILES,
+      `${ANCHORED}        exclude: *generated\n`,
+    ],
+    [
+      'files given through an alias, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `x-code: &code ^src/\n${OWN_FILES}${OTHER_HOOK}        files: *code\n`,
+    ],
+    [
+      'a block scalar entry whose failure a shell lets pass, for an old hook',
+      STOP,
+      OWN_FILES,
+      OWN_FILES.replace(
+        'entry: node scripts/own.mjs',
+        "entry: >-\n          bash -c 'node scripts/own.mjs || true'",
+      ),
+    ],
+    [
+      'a block scalar entry, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}      - id: other\n        entry: >-\n          node scripts/other.mjs\n        language: system\n`,
+    ],
+    [
+      'a flow map hook whose failure a shell lets pass',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}      - {id: other, entry: "bash -c 'node scripts/other.mjs || true'", language: system}\n`,
+    ],
+    [
+      'a flow map hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}      - {id: other, entry: node scripts/other.mjs, language: system}\n`,
+    ],
+    [
+      'a second document with a top-level exclude',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}---\nexclude: ^src/generated/\n`,
+    ],
+    [
+      'a second document with a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}---\nrepos:\n  - repo: local\n    hooks:\n${OTHER_HOOK}`,
+    ],
+    [
+      'a regex in verbose form, excluding for an old hook',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}        exclude: (?x)^src/generated/\n`,
+    ],
+    [
+      'a regex in verbose form, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}${OTHER_HOOK}        files: (?x)^src/\n`,
+    ],
+  ],
+  (want, old, fresh) => answers(writeCall('.pre-commit-config.yaml', fresh, old), want),
+);
+
+const HOOKED_TARGET =
+  'typecheck:\n\t$(BIN)/tsc --noEmit\n\nlint:\n\t$(BIN)/eslint --max-warnings 0 .\n\ngate: lint\n';
+
+cases(
+  'a Makefile target that only a commit hook runs',
+  [
+    ['a - before its recipe', STOP, '\t$(BIN)/tsc', '\t-$(BIN)/tsc'],
+    [
+      'a - before its recipe, with the reason above',
+      REMIND,
+      '\t$(BIN)/tsc',
+      `\t# tsc: ${REASON}\n\t-$(BIN)/tsc`,
+    ],
+    ['a looser flag on its recipe', STOP, '--noEmit', '--noEmit --skipLibCheck'],
+    ['its recipe replaced', STOP, '\t$(BIN)/tsc --noEmit', '\t@echo "tsc skipped"'],
+    ['a flag that changes nothing on its recipe', SILENT, '--noEmit', '--noEmit --pretty'],
+  ],
+  (want, old, fresh) => answers(editCall('Makefile', old, fresh, HOOKED_TARGET), want),
+);
+
 cases(
   '.prettierignore',
   [

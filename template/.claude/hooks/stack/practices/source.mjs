@@ -1,9 +1,20 @@
 // From the react-service template: change the template, not this copy.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 export const CHECKOUT = new URL('../../../..', import.meta.url);
+
+// The lines of a file of the checkout, or null when it has none there.
+export function linesOnDisk(rel) {
+  try {
+    return readFileSync(fileURLToPath(new URL(rel, CHECKOUT)), 'utf8').split('\n');
+  } catch {
+    return null;
+  }
+}
 
 // The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
 // so a checkout with no node_modules still checks every other file.
