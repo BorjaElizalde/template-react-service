@@ -76,15 +76,8 @@ out those it already runs. Move the hooks of a tool that sets `core.hooksPath`, 
 there too, then remove the tool and unset `core.hooksPath` in each clone, since `make claude` stops
 while it is set.
 
-Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
-default branch, and turn on Dependabot alerts, which report each dependency with a known
-vulnerability:
-
-```bash
-git push origin main main:staging main:develop
-gh repo edit --default-branch develop
-gh api -X PUT "repos/{owner}/{repo}/vulnerability-alerts"
-```
+Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
+[Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
 
 ## Run the sessions
 
