@@ -914,11 +914,14 @@ const MERGED_KNIP =
   "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
   "  ignore: [...base.ignore, 'src/generated/**'],\n" +
   "  ignoreDependencies: [...base.ignoreDependencies, 'sharp'],\n};\n";
+const OWN_MAKEFILE =
+  'lint:\n\tnpx eslint src\n\ntest:\n\tnpx vitest run\n\ngate: lint test\n\nrun:\n\t@echo run\n';
+const MERGED_MAKEFILE = 'include react.mk\n\nrun:\n\t@echo run\n';
 
 async function checkAFirstCopyIntoAProject(t, out, versions, project) {
   const existing = join(out, 'existing');
   const own = {
-    Makefile: 'run:\n\t@echo run\n',
+    Makefile: OWN_MAKEFILE,
     'package.json': '{ "name": "svc" }\n',
     '.gitignore': '.idea/\n',
     'tsconfig.json': OWN_TSCONFIG,
@@ -952,6 +955,7 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
       'eslint.config.js': MERGED_ESLINT,
       'tsconfig.json': MERGED_TSCONFIG,
       'knip.js': MERGED_KNIP,
+      Makefile: MERGED_MAKEFILE,
     };
     const decisions = Object.entries(merged).map(([file, content]) => [
       file,
@@ -961,9 +965,12 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
       'eslint.config.js': 'none',
       'tsconfig.json': 'none',
       'knip.js': 'none',
+      Makefile: 'none',
     });
     const dropped = MERGED_ESLINT.replace("      'no-alert': 'error',\n", '');
     assert.equal(decisionOnAWrite(existing, 'eslint.config.js', dropped), 'deny');
+    const skipped = `${MERGED_MAKEFILE}\nlint-check:\n\t@echo "lint skipped"\n`;
+    assert.equal(decisionOnAWrite(existing, 'Makefile', skipped), 'deny');
   });
 }
 

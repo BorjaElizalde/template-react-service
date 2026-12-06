@@ -2,6 +2,7 @@
 import * as comments from './comments.mjs';
 import * as config from './config.mjs';
 import * as eslintSettings from './eslint-settings.mjs';
+import * as gate from './gate.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { at, configOf, items } from './settings.mjs';
 import { hashComments, parse } from './source.mjs';
@@ -17,7 +18,7 @@ const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
 const JSCPD = /(^|\/)\.jscpd\.json$/;
 // pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
 const PRE_COMMIT = /(^|\/)(\.pre-commit-config|pre-commit\.base)\.yaml$/;
-const MAKEFILE = /(^|\/)Makefile$/;
+const MAKE_FILE = /(^|\/)(Makefile|[^/]+\.mk)$/;
 const IGNORE_FILE = /(^|\/)\.prettierignore$/;
 // The files beside the scripts whose comments start with `#`.
 const HASH_COMMENTED = /(^|\/)(Makefile|[^/]+\.mk|\.prettierignore|\.gitleaksignore)$|\.ya?ml$/;
@@ -40,8 +41,8 @@ export function* findings(edit) {
   const found = hashComments(edit.new);
   if (PRE_COMMIT.test(edit.rel)) {
     yield* config.stopUnreasoned(edit, found, config.preCommitLoosenings(edit));
-  } else if (MAKEFILE.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, found, config.makefileLoosenings(edit));
+  } else if (MAKE_FILE.test(edit.rel)) {
+    yield* config.stopUnwritten(edit, found, hashComments(edit.old), gate.loosenings(edit));
   } else if (IGNORE_FILE.test(edit.rel)) {
     yield* config.stopUnreasoned(edit, found, config.ignoreFileLoosenings(edit));
   }

@@ -168,25 +168,28 @@ function narrowsOldChecks(edit, at) {
   return true;
 }
 
-export function* makefileLoosenings(edit) {
+// A command or a line that lets a check pass by its words: a pass flag, or a failure that passes
+// while it names a check.
+export function letsACheckPass(text, failurePasses) {
+  return PASS_FLAGS.test(text) || (failurePasses && RUNS_A_CHECK.test(text));
+}
+
+// The lines of a Makefile that the readers of make and of the shell do not read, judged by line.
+// unread holds those lines before and after the edit.
+export function* makefileLoosenings(edit, unread) {
   const added = addedLines(edit).map((at) => edit.new[at]);
-  for (const at of addedLines(edit)) {
+  for (const at of addedLines(edit).filter((each) => unread.after.has(each))) {
     const line = edit.new[at];
-    if (PASS_FLAGS.test(line) || (PASSES_ON_FAILURE.test(line) && RUNS_A_CHECK.test(line))) {
+    if (letsACheckPass(line, PASSES_ON_FAILURE.test(line))) {
       yield loosening(`added \`${short(line)}\``, [at]);
     }
   }
-  const gate = (added.find((line) => line.startsWith('gate:')) ?? '').split(' ');
-  for (const line of removedLinesToJudge(edit)) {
+  const earlier = new Set([...unread.before].map((at) => edit.old[at].trim()));
+  for (const line of removedLinesToJudge(edit).filter((each) => earlier.has(each.trim()))) {
     const tool = CHECKER.exec(line);
-    const dropsTool = tool !== null && !added.some((other) => other.includes(tool[0]));
-    const dropsLeg =
-      line.startsWith('gate:') &&
-      line
-        .split(' ')
-        .slice(1)
-        .some((leg) => leg && !gate.includes(leg));
-    if (dropsTool || dropsLeg) yield loosening(`removed \`${short(line)}\``, []);
+    if (tool !== null && !added.some((other) => other.includes(tool[0]))) {
+      yield loosening(`removed \`${short(line)}\``, []);
+    }
   }
 }
 
