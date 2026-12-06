@@ -31,6 +31,9 @@ const WHERE_THE_REASON_GOES =
   ' it; it starts with the rule name where there is one. For a removed entry, the edit adds the' +
   ' reason as a comment where the entry was.\n';
 const ONLY_WRITTEN = 'Only a comment this edit writes counts.\n';
+const ABOVE_THE_LINE =
+  'The tool reads each whole line of the file as a path or a fingerprint, so the reason goes on' +
+  ' the comment lines directly above the line.\n';
 const IN_THE_LIST =
   'jscpd reads no comment, so the reason goes in an item the edit adds to the "//" list of' +
   ' .jscpd.json. Only an item this edit writes counts.\n';
@@ -65,12 +68,12 @@ export function changedSetting(edit, added, before, name, holder) {
   return loosening(`removed \`${short(edit.old[at])}\``, []);
 }
 
-// A loosening in a Makefile, a commit hook or an ignore file, each of which is judged by line.
+// A loosening in an ignore file, which is judged by line.
 export function* stopUnreasoned(edit, comments, loosenings) {
   // No line of a removed entry is left, so its reason may be in any comment the edit adds.
   const added = comments.filter((each) => edit.addedAt.has(each.start));
   const unreasoned = [...loosenings].filter((found) => !reasoned(found, comments, added));
-  yield* stopFor(edit, unreasoned, WHERE_THE_REASON_GOES);
+  yield* stopFor(edit, unreasoned, ABOVE_THE_LINE);
 }
 
 // A loosening in a config judged by value, whose reason counts only when the edit writes it, so
@@ -98,6 +101,17 @@ export function* stopUnreadJson(edit) {
       ` ${edit.rel} only as plain JSON, and after this edit it is not, so jscpd would run with its` +
       ' defaults, which pass any copy. Write it as plain JSON, with no comment and no trailing' +
       ' comma; a reason goes in an item of its "//" list.',
+  );
+}
+
+// knip reads a knip.json, knip.jsonc, .knip.json or .knip.jsonc before knip.js, so a new one
+// replaces the seeded settings whole, and no reason lets it in.
+export function* stopNewKnipJson(edit) {
+  if (edit.old.some((line) => line.trim() !== '')) return;
+  yield stop(
+    'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). knip reads a' +
+      ` ${edit.rel} before knip.js, so a ${edit.rel} replaces the seeded settings whole: never` +
+      ' add one. Change knip.js instead.',
   );
 }
 
@@ -198,11 +212,14 @@ export function* makefileLoosenings(edit, unread) {
   }
 }
 
-// Each path an ignore file gains is a file its tool stops reading.
+// Each path an ignore file gains is a file its tool stops reading, and each fingerprint a finding
+// gitleaks skips. In .prettierignore, a line that starts with `!` can only take a path back; in
+// .gitleaksignore, it is a fingerprint like any other.
 export function* ignoreFileLoosenings(edit) {
+  const harmless = edit.rel.endsWith('.prettierignore') ? /^[#!]/ : /^#/;
   for (const at of addedLines(edit)) {
     const line = edit.new[at].trim();
-    if (line && !line.startsWith('#')) yield loosening(`added \`${short(line)}\``, [at]);
+    if (line && !harmless.test(line)) yield loosening(`added \`${short(line)}\``, [at]);
   }
 }
 

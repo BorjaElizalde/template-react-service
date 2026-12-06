@@ -31,6 +31,7 @@ const CHECKERS = [
   'Vitest',
   'knip',
   'jscpd',
+  'gitleaks',
 ];
 
 // A Tried sentence starts the text or follows a full stop or a line break.

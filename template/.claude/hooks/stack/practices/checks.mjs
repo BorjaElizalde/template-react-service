@@ -3,6 +3,7 @@ import * as comments from './comments.mjs';
 import * as config from './config.mjs';
 import * as eslintSettings from './eslint-settings.mjs';
 import * as gate from './gate.mjs';
+import * as gitleaks from './gitleaks.mjs';
 import * as preCommit from './pre-commit.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { at, configOf, items } from './settings.mjs';
@@ -20,11 +21,15 @@ const JSCPD = /(^|\/)\.jscpd\.json$/;
 // pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
 const PRE_COMMIT = /(^|\/)(\.pre-commit-config|pre-commit\.base)\.yaml$/;
 const MAKE_FILE = /(^|\/)(Makefile|[^/]+\.mk)$/;
-const IGNORE_FILE = /(^|\/)\.prettierignore$/;
+const IGNORE_FILE = /(^|\/)\.(prettier|gitleaks)ignore$/;
+const GITLEAKS_CONFIG = /(^|\/)\.gitleaks\.toml$/;
+const KNIP_JSON = /(^|\/)\.?knip\.jsonc?$/;
 // The files beside the scripts whose comments start with `#`.
-const HASH_COMMENTED = /(^|\/)(Makefile|[^/]+\.mk|\.prettierignore|\.gitleaksignore)$|\.ya?ml$/;
+const HASH_COMMENTED =
+  /(^|\/)(Makefile|[^/]+\.mk|\.prettierignore|\.gitleaksignore|\.gitleaks\.toml)$|\.ya?ml$/;
 
 export function* findings(edit) {
+  yield* gitleaks.allowMarkers(edit, () => commentsIn(edit));
   // No rule reads a CI workflow: the owner, who alone merges a PR, reviews each CI change in it.
   if (SCRIPT.test(edit.rel)) {
     yield* scriptFindings(edit);
@@ -38,6 +43,10 @@ export function* findings(edit) {
     yield* jscpdFindings(edit);
     return;
   }
+  if (KNIP_JSON.test(edit.rel)) {
+    yield* config.stopNewKnipJson(edit);
+    return;
+  }
   if (!HASH_COMMENTED.test(edit.rel)) return;
   const found = hashComments(edit.new);
   if (PRE_COMMIT.test(edit.rel)) {
@@ -46,8 +55,19 @@ export function* findings(edit) {
     yield* config.stopUnwritten(edit, found, hashComments(edit.old), gate.loosenings(edit));
   } else if (IGNORE_FILE.test(edit.rel)) {
     yield* config.stopUnreasoned(edit, found, config.ignoreFileLoosenings(edit));
+  } else if (GITLEAKS_CONFIG.test(edit.rel)) {
+    yield* config.stopUnwritten(edit, found, hashComments(edit.old), gitleaks.loosenings(edit));
   }
   yield* comments.inText(edit);
+}
+
+// The comments of a file whose comments the checks read: a script, a tsconfig, or a file whose
+// comments start with `#`.
+function commentsIn(edit) {
+  if (SCRIPT.test(edit.rel) || TSCONFIG.test(edit.rel)) {
+    return parse(edit.rel, edit.new)?.comments ?? [];
+  }
+  return HASH_COMMENTED.test(edit.rel) ? hashComments(edit.new) : [];
 }
 
 // A file that does not parse after the edit gets no finding; before it, it reads as empty.

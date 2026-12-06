@@ -2082,6 +2082,267 @@ cases(
   (want, content) => answers(writeCall('.prettierignore', content), want),
 );
 
+const GENERATED_IGNORED = `# The client is generated. ${TRIED}\nsrc/generated/\n`;
+const FINGERPRINT = 'a1b2c3d4e5f6:src/config.ts:generic-api-key:12\n';
+
+cases(
+  'an ignore file, judged by line',
+  [
+    [
+      'a path taken back',
+      SILENT,
+      '.prettierignore',
+      GENERATED_IGNORED,
+      `${GENERATED_IGNORED}!src/generated/index.ts\n`,
+    ],
+    [
+      'a file whose name starts with !',
+      STOP,
+      '.prettierignore',
+      GENERATED_IGNORED,
+      `${GENERATED_IGNORED}\\!important.md\n`,
+    ],
+    ['a fingerprint', STOP, '.gitleaksignore', '', FINGERPRINT],
+    [
+      'a fingerprint of a file whose name starts with !',
+      STOP,
+      '.gitleaksignore',
+      '',
+      `!${FINGERPRINT}`,
+    ],
+    [
+      'a fingerprint with the reason above',
+      REMIND,
+      '.gitleaksignore',
+      '',
+      `# The key is the vendor's public demo key. ${TRIED}\n${FINGERPRINT}`,
+    ],
+  ],
+  (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
+);
+
+const MARKED_TOKEN = "export const token = 'abc123';";
+
+cases(
+  'a gitleaks:allow marker',
+  [
+    ['in a script', STOP, 'src/config.ts', `${MARKED_TOKEN} // gitleaks:allow\n`],
+    [
+      'in a script, with the reason after it',
+      SILENT,
+      'src/config.ts',
+      `${MARKED_TOKEN} // gitleaks:allow ${REASON}\n`,
+    ],
+    [
+      'in a script, with the reason above',
+      REMIND,
+      'src/config.ts',
+      `// ${REASON}\n${MARKED_TOKEN} // gitleaks:allow\n`,
+    ],
+    ['in YAML', STOP, 'config/app.yaml', 'api_key: abc123 # gitleaks:allow\n'],
+    [
+      'in YAML, with the reason above',
+      REMIND,
+      'config/app.yaml',
+      `# ${REASON}\napi_key: abc123 # gitleaks:allow\n`,
+    ],
+    ['in Markdown', STOP, 'docs/setup.md', 'Run it with the key abc123. <!-- gitleaks:allow -->\n'],
+    [
+      'in Markdown, with the reason after it',
+      SILENT,
+      'docs/setup.md',
+      `Run it with the key abc123. <!-- gitleaks:allow ${REASON} -->\n`,
+    ],
+    [
+      'in Markdown, with the reason above, where the check reads no comment',
+      STOP,
+      'docs/setup.md',
+      `<!-- ${REASON} -->\nRun it with the key abc123. <!-- gitleaks:allow -->\n`,
+    ],
+  ],
+  (want, rel, content) => answers(writeCall(rel, content), want),
+);
+
+const GITLEAKS = '.gitleaks.toml';
+const GITLEAKS_CONFIG =
+  "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"vendor-key\"\nregex = '''vendor_[a-z0-9]{32}'''\n\n" +
+  "[[allowlists]]\ndescription = \"Test fixtures\"\npaths = ['''^tests/fixtures/''']\n";
+const FIXTURES = "paths = ['''^tests/fixtures/''']";
+const VENDOR_RULE = "[[rules]]\nid = \"vendor-key\"\nregex = '''vendor_[a-z0-9]{32}'''\n";
+
+cases(
+  'a .gitleaks.toml edited',
+  [
+    ['a path an allowlist gains', STOP, FIXTURES, "paths = ['''^tests/fixtures/''', '''^docs/''']"],
+    [
+      'a path an allowlist gains, with the reason above',
+      REMIND,
+      FIXTURES,
+      `# docs: ${REASON}\npaths = ['''^tests/fixtures/''', '''^docs/''']`,
+    ],
+    [
+      'a path an allowlist gains, with the reason above the allowlist',
+      REMIND,
+      '[[allowlists]]\ndescription = "Test fixtures"',
+      `# fixtures: ${REASON}\n[[allowlists]]\ndescription = "Test fixtures"\ncommits = ["a1b2c3d"]`,
+    ],
+    ['a stopword', STOP, FIXTURES, `${FIXTURES}\nstopwords = ["example"]`],
+    ['a stopword written in camel case', STOP, FIXTURES, `${FIXTURES}\nstopWords = ["example"]`],
+    ['a regex', STOP, FIXTURES, `${FIXTURES}\nregexes = ['''EXAMPLE''']`],
+    [
+      'an allowlist for one rule',
+      STOP,
+      VENDOR_RULE,
+      `${VENDOR_RULE}[rules.allowlist]\npaths = ['''^vendor/''']\n`,
+    ],
+    [
+      'the paths of an allowlist written over several lines',
+      SILENT,
+      FIXTURES,
+      "paths = [\n  '''^tests/fixtures/''',\n]",
+    ],
+    [
+      'a rule disabled',
+      STOP,
+      'useDefault = true',
+      'useDefault = true\ndisabledRules = ["generic-api-key"]',
+    ],
+    [
+      'a rule disabled, with the reason above',
+      REMIND,
+      'useDefault = true',
+      `useDefault = true\n# generic-api-key: ${REASON}\ndisabledRules = ["generic-api-key"]`,
+    ],
+    ["gitleaks's own rules dropped", STOP, 'useDefault = true', 'useDefault = false'],
+    ['a rule removed', STOP, VENDOR_RULE, ''],
+    [
+      'a rule added',
+      SILENT,
+      VENDOR_RULE,
+      `${VENDOR_RULE}\n[[rules]]\nid = "other-key"\nregex = '''other_[a-z0-9]{32}'''\n`,
+    ],
+  ],
+  (want, old, fresh) => answers(editCall(GITLEAKS, old, fresh, GITLEAKS_CONFIG), want),
+);
+
+const INLINE_ALLOWLIST =
+  "[[rules]]\nid = \"other-key\"\nregex = '''other'''\nallowlist = { paths = ['''^vendor/'''] }\n";
+const DESCRIBED_RULE =
+  '[[rules]]\nid = "other-key"\ndescription = """\nOther keys.\n"""\nregex = \'\'\'other\'\'\'\n';
+const UNREAD_CONFIG = `${GITLEAKS_CONFIG}\n${DESCRIBED_RULE}`;
+
+cases(
+  'a .gitleaks.toml written',
+  [
+    ['a first file that drops the default rules', STOP, '', VENDOR_RULE],
+    [
+      'a first file that drops the default rules, with the reason',
+      REMIND,
+      '',
+      `# ${REASON}\n${VENDOR_RULE}`,
+    ],
+    [
+      'a first file that extends the default rules',
+      SILENT,
+      '',
+      `[extend]\nuseDefault = true\n\n${VENDOR_RULE}`,
+    ],
+    ['a first file with an allowlist', STOP, '', GITLEAKS_CONFIG],
+    [
+      'an allowlist written as an inline table, which the reader does not read',
+      STOP,
+      GITLEAKS_CONFIG,
+      `${GITLEAKS_CONFIG}\n${INLINE_ALLOWLIST}`,
+    ],
+    [
+      'an allowlist written as an inline table, with the reason above',
+      REMIND,
+      GITLEAKS_CONFIG,
+      `${GITLEAKS_CONFIG}\n${INLINE_ALLOWLIST.replace('allowlist', `# ${REASON}\nallowlist`)}`,
+    ],
+    [
+      'a rule described over several lines, which the reader does not read',
+      SILENT,
+      GITLEAKS_CONFIG,
+      UNREAD_CONFIG,
+    ],
+    [
+      "gitleaks's own rules dropped in a file the reader does not read",
+      STOP,
+      UNREAD_CONFIG,
+      UNREAD_CONFIG.replace('useDefault = true\n', ''),
+    ],
+    [
+      'a path an allowlist gains in a file the reader does not read',
+      STOP,
+      UNREAD_CONFIG,
+      UNREAD_CONFIG.replace(FIXTURES, "paths = ['''^tests/fixtures/''', '''^docs/''']"),
+    ],
+    [
+      'a path an allowlist gains in a file the reader does not read, with the reason above the allowlist',
+      REMIND,
+      UNREAD_CONFIG,
+      UNREAD_CONFIG.replace(
+        '[[allowlists]]',
+        `# fixtures, docs: ${REASON}\n[[allowlists]]`,
+      ).replace(FIXTURES, "paths = ['''^tests/fixtures/''', '''^docs/''']"),
+    ],
+  ],
+  (want, old, fresh) => answers(writeCall(GITLEAKS, fresh, old), want),
+);
+
+const KNIP_SETTINGS = '{\n  "ignore": ["src/generated/**"]\n}\n';
+
+cases(
+  'a knip config written as JSON',
+  [
+    ['a new knip.json', STOP, 'knip.json', '', KNIP_SETTINGS],
+    ['a new .knip.jsonc with a reason', STOP, '.knip.jsonc', '', `// ${REASON}\n${KNIP_SETTINGS}`],
+    [
+      'a knip.json there already',
+      SILENT,
+      'knip.json',
+      KNIP_SETTINGS,
+      KNIP_SETTINGS.replace('generated', 'client'),
+    ],
+  ],
+  (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
+);
+
+cases(
+  'what a gitleaks or knip stop says',
+  [
+    [
+      'where the reason of gitleaks:allow goes',
+      writeCall('src/config.ts', `${MARKED_TOKEN} // gitleaks:allow\n`),
+      'the reason goes after it on that line',
+    ],
+    [
+      'where the reason of a fingerprint goes',
+      writeCall('.gitleaksignore', FINGERPRINT),
+      'on the comment lines directly above',
+    ],
+    [
+      'which allowlist gained a path',
+      writeCall(
+        GITLEAKS,
+        GITLEAKS_CONFIG.replace('fixtures/', "fixtures/''', '''^docs/"),
+        GITLEAKS_CONFIG,
+      ),
+      '`paths` of the allowlist for every rule',
+    ],
+    [
+      'why a knip.json is never added',
+      writeCall('knip.json', KNIP_SETTINGS),
+      'replaces the seeded settings whole: never add one',
+    ],
+  ],
+  (edit, sentence) => {
+    const text = says(edit);
+    assert.ok(text.includes(sentence), text);
+  },
+);
+
 const DEAD_CODE = `${MAKEFILE}\ndead-code: $(INSTALLED)\n\t-$(BIN)/knip # knip: ${REASON}\n`;
 const DEAD_CODE_ABOVE = `${MAKEFILE}\ndead-code: $(INSTALLED)\n\t# knip: ${REASON}\n\t-$(BIN)/knip\n`;
 const GENERATED = `# The client is generated. ${TRIED}\nsrc/generated/\n`;
