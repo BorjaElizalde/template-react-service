@@ -154,14 +154,26 @@ cases(
       '"strict": true',
       '"strict": true,\n    "noUnusedLocals": false',
     ],
-    ['skipLibCheck on', STOP, '"strict": true', '"strict": true,\n    "skipLibCheck": true'],
+    [
+      'skipDefaultLibCheck on',
+      STOP,
+      '"strict": true',
+      '"strict": true,\n    "skipDefaultLibCheck": true',
+    ],
+    [
+      'skipLibCheck on, as the base sets it',
+      SILENT,
+      '"strict": true',
+      '"strict": true,\n    "skipLibCheck": true',
+    ],
     [
       'allowUnreachableCode on',
       STOP,
       '"strict": true',
       '"strict": true,\n    "allowUnreachableCode": true',
     ],
-    ['strict removed', STOP, '    "strict": true\n', ''],
+    ['strict removed, as the base sets it', SILENT, '    "strict": true\n', ''],
+    ['strict off where the base sets it', STOP, '"strict": true', '"strict": false'],
     ['extends removed', STOP, '  "extends": "./tsconfig.base.json",\n', ''],
     [
       'a strict option on',
@@ -208,6 +220,371 @@ cases(
     ['a setup file', SILENT, 'test: {\n', "test: {\n    setupFiles: ['tests/setup.ts'],\n"],
   ],
   (want, old, fresh) => answers(editCall('vitest.config.ts', old, fresh, VITEST), want),
+);
+
+const BASE_IMPORT = "import base from './eslint.base.js';\n\n";
+const BANNER = "{ files: ['src/shared/utils/banner.ts'], rules: { 'no-console': 'off' } },";
+const WIDE_BANNER = BANNER.replace("'src/shared/utils/banner.ts'", "'**/*'");
+const BANNER_REASON = `  // no-console: ${WHY}\n  // ${TRIED}\n`;
+const REASONED_BANNER = `${BASE_IMPORT}export default [\n  ...base,\n${BANNER_REASON}  ${BANNER}\n];\n`;
+const BANNER_WITH_REASON_AFTER = (entry) =>
+  `${BASE_IMPORT}export default [\n  ...base,\n  ${entry} // no-console: ${REASON}\n];\n`;
+const BOOT = "{ files: ['src/shared/utils/boot.ts'], rules: { 'no-console': 'off' } },";
+const featureStrings = (files) =>
+  `${BASE_IMPORT}export default [\n  ...base,\n  {\n    files: [${files}],\n` +
+  "    rules: { 'react-service/no-literal-string': 'error' },\n  },\n];\n";
+
+cases(
+  'an ESLint entry, judged on the paths it applies to',
+  [
+    [
+      'the base imported under another name',
+      SILENT,
+      SEEDED_ESLINT,
+      "import reactBase from './eslint.base.js';\n\nexport default [...reactBase];\n",
+    ],
+    [
+      'a rule switched off for more paths than an old entry',
+      STOP,
+      REASONED_BANNER,
+      REASONED_BANNER.replace(
+        BANNER,
+        `${BANNER}\n  { files: ['src/**'], rules: { 'no-console': 'off' } },`,
+      ),
+    ],
+    [
+      'the files of a reasoned entry widened, with its old reason above it',
+      STOP,
+      REASONED_BANNER,
+      REASONED_BANNER.replace(BANNER, WIDE_BANNER),
+    ],
+    [
+      'the files of a reasoned entry widened, with its old reason after it',
+      STOP,
+      BANNER_WITH_REASON_AFTER(BANNER),
+      BANNER_WITH_REASON_AFTER(WIDE_BANNER),
+    ],
+    [
+      'a new entry under a new comment that repeats a reason the file holds',
+      SILENT,
+      REASONED_BANNER,
+      REASONED_BANNER.replace(`  ${BANNER}\n`, `  ${BANNER}\n${BANNER_REASON}  ${BOOT}\n`),
+    ],
+    [
+      'a new entry with no reason of its own, below a reasoned one',
+      STOP,
+      REASONED_BANNER,
+      REASONED_BANNER.replace(`  ${BANNER}\n`, `  ${BANNER}\n  ${BOOT}\n`),
+    ],
+    [
+      'a feature folder dropped from the files of a rule',
+      STOP,
+      featureStrings("'src/features/orders/**', 'src/features/cart/**'"),
+      featureStrings("'src/features/orders/**'"),
+    ],
+    [
+      "a restricted list that drops the base's items",
+      STOP,
+      SEEDED_ESLINT,
+      `${BASE_IMPORT}export default [\n  ...base,\n  {\n    rules: {\n` +
+        "      'no-restricted-syntax': ['error', { selector: 'WithStatement', message: 'No with.' }],\n" +
+        '    },\n  },\n];\n',
+    ],
+    [
+      "a restricted list that starts from the base's items",
+      SILENT,
+      SEEDED_ESLINT,
+      "import base, { restrictedSyntax } from './eslint.base.js';\n\nexport default [\n  ...base,\n" +
+        "  {\n    files: ['src/**', 'tests/**'],\n    rules: {\n      'no-restricted-syntax': [\n" +
+        "        'error',\n        ...restrictedSyntax,\n" +
+        "        { selector: 'WithStatement', message: 'No with.' },\n      ],\n    },\n  },\n];\n",
+    ],
+    [
+      'a rule the base switches off, switched off again for the same file',
+      SILENT,
+      SEEDED_ESLINT,
+      `${BASE_IMPORT}export default [\n  ...base,\n  { files: ['src/app/routes.tsx'], rules: ` +
+        "{ 'react-refresh/only-export-components': 'off' } },\n];\n",
+    ],
+  ],
+  (want, old, fresh) => answers(writeCall(ESLINT, fresh, old), want),
+);
+
+// A project's own config before the README's merge step, and the same config merged into the
+// template's: each rule or option it drops is one the base sets for the same files.
+const OWN_ESLINT =
+  "import js from '@eslint/js';\n\nexport default [\n  { ignores: ['dist', 'coverage'] },\n" +
+  "  js.configs.recommended,\n  {\n    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],\n" +
+  "    rules: {\n      'no-console': 'error',\n      'no-alert': 'error',\n" +
+  "      'no-unused-vars': 'error',\n      '@typescript-eslint/prefer-nullish-coalescing': 'error',\n" +
+  "      '@typescript-eslint/prefer-optional-chain': 'error',\n" +
+  "      'react-service/feature-boundaries': 'error',\n" +
+  "      'react-service/comment-discipline': 'error',\n    },\n  },\n];\n";
+const MERGED_ESLINT =
+  `${BASE_IMPORT}export default [\n  ...base,\n  {\n    files: ['src/**', 'tests/**'],\n` +
+  "    rules: {\n      'no-alert': 'error',\n    },\n  },\n];\n";
+const OWN_TSCONFIG =
+  '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "jsx": "react-jsx",\n' +
+  '    "strict": true,\n    "noUnusedLocals": true,\n    "noUnusedParameters": true,\n' +
+  '    "noFallthroughCasesInSwitch": true,\n    "isolatedModules": true\n  },\n' +
+  '  "include": ["src"]\n}\n';
+const MERGED_TSCONFIG =
+  '{\n  "extends": "./tsconfig.base.json",\n  "compilerOptions": {\n    "target": "ES2022"\n  }\n}\n';
+
+cases(
+  "the README's merge of a project's own config",
+  [
+    ['eslint.config.js', SILENT, ESLINT, OWN_ESLINT, MERGED_ESLINT],
+    [
+      'eslint.config.js, with a rule the base does not set dropped',
+      STOP,
+      ESLINT,
+      OWN_ESLINT,
+      MERGED_ESLINT.replace("      'no-alert': 'error',\n", ''),
+    ],
+    ['tsconfig.json', SILENT, 'tsconfig.json', OWN_TSCONFIG, MERGED_TSCONFIG],
+    [
+      'tsconfig.json, with a check option the base does not set dropped',
+      STOP,
+      'tsconfig.json',
+      OWN_TSCONFIG.replace('"isolatedModules": true', '"noImplicitReturns": true'),
+      MERGED_TSCONFIG,
+    ],
+  ],
+  (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
+);
+
+const EXTENDS_ESLINT =
+  "import js from '@eslint/js';\n\nimport base from './eslint.base.js';\n\nexport default [\n" +
+  "  ...base,\n  {\n    files: ['src/**'],\n    extends: [js.configs.recommended],\n" +
+  "    rules: {\n      'no-alert': 'error',\n    },\n  },\n];\n";
+
+cases(
+  'a rule in an ESLint entry that extends a preset',
+  [
+    ['switched off', STOP, "'no-console': 'off',"],
+    ['added as an error', SILENT, "'no-debugger': 'error',"],
+  ],
+  (want, rule) => {
+    const fresh = EXTENDS_ESLINT.replace(
+      "'no-alert': 'error',",
+      `'no-alert': 'error',\n      ${rule}`,
+    );
+    answers(writeCall(ESLINT, fresh, EXTENDS_ESLINT), want);
+  },
+);
+
+cases(
+  'a knip setting',
+  [
+    [
+      'an ignore list that spreads the base, taken away',
+      SILENT,
+      "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
+        "  ignore: [...base.ignore, 'src/generated/**'],\n};\n",
+      fileFor('knip.js'),
+    ],
+    [
+      "an item the base's ignore list already holds",
+      SILENT,
+      fileFor('knip.js'),
+      "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
+        "  ignore: [...base.ignore, '.claude/**'],\n};\n",
+    ],
+  ],
+  (want, old, fresh) => answers(writeCall('knip.js', fresh, old), want),
+);
+
+const VITE =
+  "import react from '@vitejs/plugin-react';\nimport { defineConfig } from 'vite';\n\n" +
+  'export default defineConfig({\n  plugins: [react()],\n});\n';
+
+cases(
+  'a setting in vite.config.ts',
+  [
+    [
+      'a port that may change',
+      SILENT,
+      'plugins: [react()],',
+      'plugins: [react()],\n  server: { port: 5173, strictPort: false },',
+    ],
+    [
+      'a dependency left out of pre-bundling',
+      SILENT,
+      'plugins: [react()],',
+      "plugins: [react()],\n  optimizeDeps: { exclude: ['@electric-sql/pglite'] },",
+    ],
+    ["a plugin's file filter", SILENT, 'react()', 'react({ exclude: [/\\.stories\\.tsx$/] })'],
+    [
+      'a Vitest option that passes with no tests',
+      STOP,
+      'plugins: [react()],',
+      'plugins: [react()],\n  test: { passWithNoTests: true },',
+    ],
+  ],
+  (want, old, fresh) => answers(editCall('vite.config.ts', old, fresh, VITE), want),
+);
+
+const VITEST_WITH_DEFAULTS =
+  "import { configDefaults, defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n" +
+  "  test: {\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
+  "    exclude: [...configDefaults.exclude, 'e2e/**'],\n  },\n});\n";
+const TEST_OPEN = 'test: {\n';
+
+cases(
+  'a Vitest setting',
+  [
+    [
+      'an exclude that spreads the defaults, taken away',
+      SILENT,
+      VITEST_WITH_DEFAULTS,
+      "    exclude: [...configDefaults.exclude, 'e2e/**'],\n",
+      '',
+    ],
+    ['a folder of tests widened', SILENT, VITEST, '{ts,tsx}', '{ts,tsx,js}'],
+    ['a test name filter', STOP, VITEST, TEST_OPEN, `${TEST_OPEN}    testNamePattern: 'fast',\n`],
+    [
+      'unhandled errors let pass',
+      STOP,
+      VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}    dangerouslyIgnoreUnhandledErrors: true,\n`,
+    ],
+    [
+      'a tag that skips its tests',
+      STOP,
+      VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}    tags: [{ name: 'broken', skip: true }],\n`,
+    ],
+    [
+      'a tag with a description',
+      SILENT,
+      VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}    tags: [{ name: 'db', description: 'Needs the database.' }],\n`,
+    ],
+    ['a failed test run again', STOP, VITEST, TEST_OPEN, `${TEST_OPEN}    retry: 2,\n`],
+    ['only tests allowed', STOP, VITEST, TEST_OPEN, `${TEST_OPEN}    allowOnly: true,\n`],
+    [
+      'a class method left out of coverage',
+      STOP,
+      VITEST,
+      'coverage: {',
+      "coverage: { ignoreClassMethods: ['render'],",
+    ],
+  ],
+  (want, file, old, fresh) => answers(editCall('vitest.config.ts', old, fresh, file), want),
+);
+
+const MERGED_VITEST =
+  "import { defineConfig, mergeConfig } from 'vitest/config';\n\n" +
+  "import viteConfig from './vite.config';\n\nexport default mergeConfig(\n  viteConfig,\n" +
+  "  defineConfig({\n    test: {\n      include: ['tests/**/*.test.{ts,tsx}'],\n    },\n  }),\n);\n";
+const VITEST_FUNCTION =
+  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig(({ mode }) => {\n" +
+  "  const ci = mode === 'ci';\n  return {\n    test: {\n" +
+  "      include: ['tests/**/*.test.{ts,tsx}'],\n" +
+  "      reporters: ci ? ['junit'] : ['default'],\n    },\n  };\n});\n";
+const VITEST_PROJECTS =
+  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n" +
+  "    projects: [\n      {\n        test: {\n          name: 'unit',\n" +
+  "          include: ['tests/**/*.test.{ts,tsx}'],\n        },\n      },\n    ],\n  },\n});\n";
+const UNIT = "name: 'unit',\n";
+
+cases(
+  'a Vitest config built by a call, a function or a project',
+  [
+    [
+      'merged into the Vite config, passing with no tests',
+      STOP,
+      MERGED_VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}      passWithNoTests: true,\n`,
+    ],
+    [
+      'merged into the Vite config, with globals',
+      SILENT,
+      MERGED_VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}      globals: true,\n`,
+    ],
+    [
+      'returned by a function, excluding a folder',
+      STOP,
+      VITEST_FUNCTION,
+      TEST_OPEN,
+      `${TEST_OPEN}      exclude: ['tests/slow/**'],\n`,
+    ],
+    [
+      'returned by a function, reading one more folder',
+      SILENT,
+      VITEST_FUNCTION,
+      "'tests/**/*.test.{ts,tsx}'",
+      "'tests/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts'",
+    ],
+    [
+      'in a project, passing with no tests',
+      STOP,
+      VITEST_PROJECTS,
+      UNIT,
+      `${UNIT}          passWithNoTests: true,\n`,
+    ],
+    [
+      'in a project, in jsdom',
+      SILENT,
+      VITEST_PROJECTS,
+      UNIT,
+      `${UNIT}          environment: 'jsdom',\n`,
+    ],
+  ],
+  (want, file, old, fresh) => answers(editCall('vitest.config.ts', old, fresh, file), want),
+);
+
+const INCLUDED = '"include": ["src", "tests"]';
+
+cases(
+  'what a tsconfig reads',
+  [
+    ['the same folders as globs', SILENT, INCLUDED, '"include": ["src/**/*", "tests/**/*"]'],
+    ['a folder dropped', STOP, INCLUDED, '"include": ["src"]'],
+    [
+      'type checking skipped',
+      STOP,
+      INCLUDED,
+      `"compilerOptions": { "noCheck": true },\n  ${INCLUDED}`,
+    ],
+  ],
+  (want, old, fresh) =>
+    answers(
+      editCall(
+        'tsconfig.json',
+        old,
+        fresh,
+        `{\n  "extends": "./tsconfig.base.json",\n  ${INCLUDED}\n}\n`,
+      ),
+      want,
+    ),
+);
+
+cases(
+  'a tsconfig that extends the base',
+  [
+    [
+      'an include that drops a folder the base reads',
+      STOP,
+      '"extends": "./tsconfig.base.json"',
+      '"extends": "./tsconfig.base.json",\n  "include": ["src"]',
+    ],
+    [
+      'an include that adds a folder',
+      SILENT,
+      '"extends": "./tsconfig.base.json"',
+      '"extends": "./tsconfig.base.json",\n  "include": ["src", "tests", "e2e"]',
+    ],
+  ],
+  (want, old, fresh) =>
+    answers(editCall('tsconfig.json', old, fresh, fileFor('tsconfig.json')), want),
 );
 
 const MAKEFILE =
@@ -358,8 +735,8 @@ cases(
     ],
     [
       'a removed entry',
-      editCall('tsconfig.json', '    "strict": true\n', '', TSCONFIG),
-      '- removed `"strict": true`',
+      editCall('tsconfig.json', '  "extends": "./tsconfig.base.json",\n', '', TSCONFIG),
+      '- removed `"extends": "./tsconfig.base.json",`',
     ],
   ],
   (edit, entry) => {

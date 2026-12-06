@@ -1,0 +1,153 @@
+// From the react-service template: change the template, not this copy.
+import { addedTo, changedSetting, loosening } from './config.mjs';
+import { covers, samples } from './paths.mjs';
+import { Unknown, at, canonical, configOf, held, isObject, items } from './settings.mjs';
+import { skipList } from './tool-settings.mjs';
+
+const LEVELS = new Map([
+  ['off', 0],
+  ['warn', 1],
+  ['error', 2],
+  [0, 0],
+  [1, 1],
+  [2, 2],
+]);
+// The files ESLint reads when no entry names others.
+const DEFAULT_FILES = '**/*.{js,mjs,cjs}';
+// The rules whose options are a list a project adds to, by the name eslint.base.js exports it.
+const RESTRICTED = new Map([
+  ['no-restricted-syntax', 'restrictedSyntax'],
+  ['no-restricted-properties', 'restrictedProperties'],
+  ['no-restricted-imports', 'restrictedImports'],
+]);
+
+// An ESLint config, judged on each path its entries name, before and after the edit: an entry
+// the edit writes that lowers a rule there, a rule at error there that nothing holds after it,
+// a path its global ignores gain, and a preset it no longer holds.
+export function* loosenings(edit, fresh, old) {
+  const after = entriesOf(edit.rel, fresh);
+  const before = old ? entriesOf(edit.rel, old) : [];
+  yield* skipList(edit, 'ignores', globalIgnores(before), globalIgnores(after), ignored);
+  const kept = new Set(after.filter(isPreset).map(canonical));
+  for (const entry of before.filter((each) => isPreset(each) && !kept.has(canonical(each)))) {
+    yield changedSetting(edit, [], [entry], entry.value.name);
+  }
+  for (const path of pathsOf([...before, ...after])) {
+    const was = rulesAt(before, path);
+    const is = rulesAt(after, path);
+    // A path ESLint skips had no rule before, and a path the edit makes it skip is judged above.
+    if (was === null || is === null) continue;
+    for (const rule of new Set([...was.keys(), ...is.keys()])) {
+      yield* ruleAt(edit, rule, was.get(rule), is.get(rule));
+    }
+  }
+}
+
+function entriesOf(rel, parsed) {
+  return items(configOf(rel, parsed.file, { entries: true }));
+}
+
+// A preset such as js.configs.recommended: the check cannot read which rules it turns on.
+function isPreset(entry) {
+  return entry.value instanceof Unknown;
+}
+
+function isGlobalIgnores(entry) {
+  const keys = isObject(entry.value) ? Object.keys(entry.value) : [];
+  return keys.includes('ignores') && keys.every((key) => key === 'ignores' || key === 'name');
+}
+
+function globalIgnores(entries) {
+  return held(entries.filter(isGlobalIgnores).flatMap((entry) => items(at(entry, 'ignores'))));
+}
+
+// A global ignore skips a folder it matches with all the folder holds.
+function ignored(patterns, path) {
+  const parts = path.split('/');
+  return parts.some((_, index) => covers(patterns, parts.slice(0, index + 1).join('/')));
+}
+
+function patternsOf(entry, key) {
+  const setting = at(entry, key);
+  if (setting === undefined) return null;
+  return items(setting)
+    .map((each) => each.value)
+    .filter((each) => typeof each === 'string' && !each.startsWith('!'));
+}
+
+function pathsOf(entries) {
+  const patterns = entries.flatMap((entry) => [
+    ...(patternsOf(entry, 'files') ?? []),
+    ...(patternsOf(entry, 'ignores') ?? []),
+  ]);
+  return new Set([DEFAULT_FILES, ...patterns].flatMap(samples));
+}
+
+// Each rule's level and options on a path, as ESLint works them out: the last entry that applies
+// and sets the rule decides its level, and a level written alone keeps the options set earlier.
+// null when a global ignore skips the path.
+function rulesAt(entries, path) {
+  const skipped = entries.filter(isGlobalIgnores).flatMap((entry) => patternsOf(entry, 'ignores'));
+  if (ignored(skipped, path)) return null;
+  const rules = new Map();
+  for (const entry of entries.filter((each) => applies(each, path))) {
+    const set = at(entry, 'rules');
+    for (const [rule, setting] of Object.entries(isObject(set?.value) ? set.value : {})) {
+      const level = levelOf(setting);
+      if (level === undefined) continue;
+      const written = Array.isArray(setting.value) ? setting.value.slice(1) : [];
+      const options = written.length > 0 ? written : (rules.get(rule)?.options ?? []);
+      rules.set(rule, {
+        level,
+        options,
+        setting,
+        paths: [at(entry, 'files'), at(entry, 'ignores')],
+      });
+    }
+  }
+  return rules;
+}
+
+function applies(entry, path) {
+  if (!isObject(entry.value) || isGlobalIgnores(entry)) return false;
+  const files = patternsOf(entry, 'files');
+  const ignores = patternsOf(entry, 'ignores');
+  return (files === null || covers(files, path)) && !(ignores && covers(ignores, path));
+}
+
+function levelOf(setting) {
+  const value = Array.isArray(setting.value) ? setting.value[0]?.value : setting.value;
+  return LEVELS.get(value);
+}
+
+function* ruleAt(edit, rule, then, now) {
+  const added = now?.setting.own ? addedTo(edit, now.setting, ...now.paths) : [];
+  if (now && now.level < (then?.level ?? 2) && added.length > 0) {
+    yield changedSetting(edit, added, [], rule);
+    return;
+  }
+  if (then?.level !== 2) return;
+  const before = [then.setting, ...then.paths];
+  if (now?.level === 2) {
+    if (!RESTRICTED.has(rule) || !dropsItems(then.options, now.options)) return;
+    const found = changedSetting(edit, added, before, rule);
+    const hint = `start its list from \`${RESTRICTED.get(rule)}\`, which eslint.base.js exports`;
+    yield loosening(`${found.text}: it drops items of the list; ${hint}`, found.addedLines);
+    return;
+  }
+  // A looser level from another file, such as the base's for its logger, is that file's.
+  if (now && !now.setting.own) return;
+  yield changedSetting(edit, added, before, rule);
+}
+
+// no-restricted-imports takes its items in the paths and patterns of an object.
+function dropsItems(then, now) {
+  const listed = (options) =>
+    options.flatMap((option) =>
+      isObject(option.value) && (option.value.paths || option.value.patterns)
+        ? [...items(at(option, 'paths')), ...items(at(option, 'patterns'))]
+        : [option],
+    );
+  const kept = new Set(listed(now).map(canonical));
+  return listed(then).some((item) => !kept.has(canonical(item)));
+}

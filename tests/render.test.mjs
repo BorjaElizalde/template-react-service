@@ -161,7 +161,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
   await checkWhatGitIgnores(t, project);
-  await checkAFirstCopyIntoAProject(t, out, versions);
+  await checkAFirstCopyIntoAProject(t, out, versions, project);
   await checkTheAgenticVersion(t);
   await checkTheHarnessAgainstARender(t, out, agentic);
 });
@@ -891,15 +891,40 @@ async function checkWhatGitIgnores(t, project) {
   });
 }
 
-async function checkAFirstCopyIntoAProject(t, out, versions) {
+// A project's own settings before a first copy, and the same settings merged into the template's
+// copy as the README says: what the template already defines is deleted, and the rest stays.
+const OWN_ESLINT =
+  "import js from '@eslint/js';\n\nexport default [\n  { ignores: ['dist', 'coverage'] },\n" +
+  "  js.configs.recommended,\n  {\n    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],\n" +
+  "    rules: {\n      'no-console': 'error',\n      'no-alert': 'error',\n" +
+  "      'no-unused-vars': 'error',\n      '@typescript-eslint/prefer-optional-chain': 'error',\n" +
+  "      'react-service/comment-discipline': 'error',\n    },\n  },\n];\n";
+const OWN_TSCONFIG =
+  '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "strict": true,\n' +
+  '    "noUnusedLocals": true,\n    "noUnusedParameters": true,\n' +
+  '    "isolatedModules": true\n  },\n  "include": ["src"]\n}\n';
+const OWN_KNIP = '{\n  "ignore": ["src/generated/**"],\n  "ignoreDependencies": ["sharp"]\n}\n';
+const MERGED_ESLINT =
+  "import base from './eslint.base.js';\n\nexport default [\n  ...base,\n  {\n" +
+  "    files: ['src/**', 'tests/**'],\n    rules: {\n      'no-alert': 'error',\n    },\n" +
+  '  },\n];\n';
+const MERGED_TSCONFIG =
+  '{\n  "extends": "./tsconfig.base.json",\n  "compilerOptions": {\n    "target": "ES2022"\n  }\n}\n';
+const MERGED_KNIP =
+  "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
+  "  ignore: [...base.ignore, 'src/generated/**'],\n" +
+  "  ignoreDependencies: [...base.ignoreDependencies, 'sharp'],\n};\n";
+
+async function checkAFirstCopyIntoAProject(t, out, versions, project) {
   const existing = join(out, 'existing');
   const own = {
     Makefile: 'run:\n\t@echo run\n',
     'package.json': '{ "name": "svc" }\n',
     '.gitignore': '.idea/\n',
-    'tsconfig.json': '{ "compilerOptions": { "strict": true } }\n',
-    'eslint.config.js': 'export default [];\n',
+    'tsconfig.json': OWN_TSCONFIG,
+    'eslint.config.js': OWN_ESLINT,
     'knip.js': 'export default {};\n',
+    'knip.json': OWN_KNIP,
     'vitest.config.ts': 'export default {};\n',
   };
   writeFiles(existing, own);
@@ -919,6 +944,26 @@ async function checkAFirstCopyIntoAProject(t, out, versions) {
     assert.deepEqual(kept, own);
     const missing = TEMPLATE_BASES.filter((name) => !existsSync(join(existing, name)));
     assert.deepEqual(missing, []);
+  });
+  git(existing, 'init', '-q');
+  symlinkSync(join(project, 'node_modules'), join(existing, 'node_modules'));
+  await t.test("the guard lets a project's own settings merge into the template's", () => {
+    const merged = {
+      'eslint.config.js': MERGED_ESLINT,
+      'tsconfig.json': MERGED_TSCONFIG,
+      'knip.js': MERGED_KNIP,
+    };
+    const decisions = Object.entries(merged).map(([file, content]) => [
+      file,
+      decisionOnAWrite(existing, file, content),
+    ]);
+    assert.deepEqual(Object.fromEntries(decisions), {
+      'eslint.config.js': 'none',
+      'tsconfig.json': 'none',
+      'knip.js': 'none',
+    });
+    const dropped = MERGED_ESLINT.replace("      'no-alert': 'error',\n", '');
+    assert.equal(decisionOnAWrite(existing, 'eslint.config.js', dropped), 'deny');
   });
 }
 
