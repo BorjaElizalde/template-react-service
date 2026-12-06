@@ -28,7 +28,8 @@ paths:
   typescript-eslint, TypeScript, Prettier, Vitest, knip and jscpd
 - Vitest's `ignore next` skips the one node of code after it, whatever number follows it. Vitest
   reads no `ignore end`: an `ignore start` skips up to the next `ignore stop`, else to the end of
-  the file. It reads `ignore start` anywhere on a line, in a string too
+  the file. It reads `ignore start` anywhere on a line, in a string too, and the reason for one
+  outside a comment goes on the comment lines above
 - Never write `@ts-ignore`: TypeScript reports an `@ts-expect-error` that hides no error, and
   never an `@ts-ignore`, which then stays after its reason is gone
 - An ESLint directive names its rules, and ESLint reads the reason after ` -- `. TypeScript, the

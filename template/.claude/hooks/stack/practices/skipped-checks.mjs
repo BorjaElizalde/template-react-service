@@ -7,7 +7,7 @@ import {
   prettierIgnores,
 } from './directives.mjs';
 import { reasonForm, reasonSteps, short, stop } from './practice.mjs';
-import { commentOn, commentsAbove, lineOf, ts } from './source.mjs';
+import { commentOn, commentsAbove, commentsOnLine, lineOf, ts } from './source.mjs';
 
 const STOPPED =
   'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a' +
@@ -38,11 +38,15 @@ function skip(kind, at, reasoned, form) {
 // An edit adds a skip without a reason when the file holds more of its kind after the edit than
 // before. So an old skip whose code or text the edit changes passes, and a second copy of a bare
 // directive stops. A file that did not parse before the edit held the skips on the lines the edit
-// keeps, since its tree can miss comments that a fix of the file brings back.
+// keeps, since its tree can miss comments that a fix of the file brings back. In a file that does
+// not parse after the edit, only the skips on the lines the edit adds count, since its tree can
+// read the text of a template string as code.
 export function* check(edit, fresh, old) {
   const after = skipsOf(fresh);
   const before = old ? skipsOf(old) : after.filter((each) => !edit.addedAt.has(each.at));
-  const unreasoned = added(edit, after, before);
+  const unreasoned = added(edit, after, before).filter(
+    (each) => fresh.parses || edit.addedAt.has(each.at),
+  );
   if (unreasoned.length === 0) return;
   const skips = unreasoned
     .sort((one, other) => one.at - other.at)
@@ -125,7 +129,7 @@ function withoutPlugin(rule) {
 function changedRules(value) {
   const json = value
     .replace(/(?<![-a-zA-Z0-9/@])([-a-zA-Z0-9/@]+):/g, '"$1":')
-    .replace(/(:\s*\[?\s*)(off|warn|error)\b/g, '$1"$2"');
+    .replace(/(:\s*(?:\[\s*)?)(off|warn|error)\b/g, '$1"$2"');
   try {
     return Object.entries(JSON.parse(`{${json}}`))
       .filter(([, setting]) => !isErrorAlone([setting].flat()))
@@ -152,12 +156,14 @@ function* typescriptSkips(source) {
 }
 
 // @ts-ignore and @ts-expect-error, which TypeScript reads at the start of a comment's last line.
-// Its parse lists them in a field its typings do not name; should a release drop the field, a
-// comment that starts with one counts, so that none passes unread.
+// Its parse lists them in a field its typings do not name, once each time its scanner passes the
+// comment, as it does again after `(`; so one counts per comment. Should a release drop the field,
+// a comment that starts with one counts, so that none passes unread.
 function errorDirectives({ file, comments }) {
   if (!('commentDirectives' in file)) return written(comments, /^@ts-(?:ignore|expect-error)\b/);
   const byEnd = new Map(comments.map((each) => [each.pos + each.text.length, each]));
-  return (file.commentDirectives ?? []).flatMap(({ range }) => {
+  const ranges = new Map((file.commentDirectives ?? []).map(({ range }) => [range.end, range]));
+  return [...ranges.values()].flatMap((range) => {
     const found = byEnd.get(range.end);
     const [name] = /@ts-(?:expect-error|ignore)/.exec(file.text.slice(range.pos, range.end)) ?? [];
     const at = file.getLineAndCharacterOfPosition(range.pos).line;
@@ -206,17 +212,33 @@ function* coverageSkips({ file, comments }) {
     yield skip(`ignore ${hint.type}`, at, inForm, form);
   }
   if (!COVERAGE_RANGE.test(file.text)) return;
+  let lineStart = 0;
   for (const [at, line] of file.text.split('\n').entries()) {
     const range = COVERAGE_RANGE.exec(line);
-    if (range?.[2] !== 'start') continue;
-    const [, tool] = range;
-    const found = comments.find((each) => each.start <= at && at <= each.end);
-    const form =
-      `${wrap(found, `${tool} ignore start -- <reason>`)}, and` +
-      ` ${wrap(found, `${tool} ignore stop`)} after the code`;
-    const inForm = reasoned(description(line.slice(range.index)), comments, found?.start ?? at);
-    yield skip('ignore start', at, inForm, form);
+    if (range?.[2] === 'start') yield startSkip(range, lineStart + range.index, at, comments);
+    lineStart += line.length + 1;
   }
+}
+
+// A `start` in a comment reads its reason in the rest of that comment, as the other hints do. One
+// in a string or in code can have its reason only on the comment lines above.
+function startSkip([, tool], hintAt, at, comments) {
+  const found = commentsOnLine(comments, at).find(
+    (each) => each.pos <= hintAt && hintAt < each.pos + each.text.length,
+  );
+  if (found === undefined) {
+    return skip(
+      'ignore start',
+      at,
+      reasoned('', comments, at),
+      '<reason> on the comment lines above',
+    );
+  }
+  const form =
+    `${wrap(found, `${tool} ignore start -- <reason>`)}, and` +
+    ` ${wrap(found, `${tool} ignore stop`)} after the code`;
+  const words = description(found.text.slice(hintAt - found.pos));
+  return skip('ignore start', at, reasoned(words, comments, found.start), form);
 }
 
 function* jscpdSkips({ comments }) {

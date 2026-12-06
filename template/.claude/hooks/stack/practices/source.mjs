@@ -184,22 +184,55 @@ export function isPlain(found) {
 
 // The comment that shares the line with code, where a short reason goes.
 export function commentOn(comments, at) {
-  const found = comments.find((each) => each.start <= at && at <= each.end);
+  const [found] = commentsOnLine(comments, at);
   return found ? found.body : '';
+}
+
+export function commentsOnLine(comments, at) {
+  return lookup(ON_LINE, comments, commentsOnEachLine).get(at) ?? [];
 }
 
 // The words of the comment lines directly above a line, where a reason goes that does not fit on
 // it. The walk passes over a directive, whose words are for its tool.
 export function commentsAbove(comments, at) {
-  const above = [];
-  let line = at - 1;
-  for (;;) {
-    const found = comments.find((each) => each.end === line && each.alone);
-    if (!found) break;
-    if (!isDirective(found)) above.unshift(found.body);
-    line = found.start - 1;
+  return lookup(WORDS_ABOVE, comments, wordsAboveEachLine).get(at) ?? '';
+}
+
+// The checks ask about many lines of one file, so each lookup of its comments is built once.
+const ON_LINE = new WeakMap();
+const WORDS_ABOVE = new WeakMap();
+
+function lookup(built, comments, build) {
+  if (!built.has(comments)) built.set(comments, build(comments));
+  return built.get(comments);
+}
+
+function commentsOnEachLine(comments) {
+  const lines = new Map();
+  for (const each of comments) {
+    for (let line = each.start; line <= each.end; line += 1) {
+      if (!lines.has(line)) lines.set(line, []);
+      lines.get(line).push(each);
+    }
   }
-  return above.join('\n');
+  return lines;
+}
+
+// Nothing but a brace comes before a comment that stands alone, so no two of them end on one line.
+// Taken from the top down, the words above the line after one are the words above it, then its
+// own unless it is a directive.
+function wordsAboveEachLine(comments) {
+  const above = new Map();
+  const alone = comments.filter((each) => each.alone).sort((one, other) => one.end - other.end);
+  for (const found of alone) {
+    const higher = above.get(found.start);
+    if (!isDirective(found)) {
+      above.set(found.end + 1, higher === undefined ? found.body : `${higher}\n${found.body}`);
+    } else if (higher !== undefined) {
+      above.set(found.end + 1, higher);
+    }
+  }
+  return above;
 }
 
 export function lineOf(file, node) {

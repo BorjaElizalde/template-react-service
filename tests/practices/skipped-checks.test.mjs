@@ -22,6 +22,12 @@ const WRONG = "export const count: number = 'three';";
 const A_TEST = "it('adds an order', () => {});";
 const IMPORTS = "import { describe, it, test } from 'vitest';\n";
 const component = (body) => `export function Orders() {\n  return (\n    ${body}\n  );\n}\n`;
+const OPEN_BEFORE = 'export const ready = true;\n';
+// A test whose template strings hold the text of comments, as a test of generated code does.
+const GENERATED_TEST =
+  `${IMPORTS}it('writes the header', () => {\n  const header = \`// Generated file.\n\`;\n` +
+  '  const expected = `/* eslint-disable */\nexport const a = 1;\n`;\n' +
+  '  expect(generate()).toBe(header + expected);\n});\n';
 
 cases(
   'an ESLint directive above a line',
@@ -251,9 +257,44 @@ cases(
       "const hint = 'v8 ignore start';",
     ],
     ['v8 ignore end, which Vitest does not read', REMIND, '/* v8 ignore end */'],
+    [
+      'v8 ignore start with its reason over the lines of its comment',
+      SILENT,
+      `/* v8 ignore start -- The branch runs only in production.\n   ${TRIED} */`,
+    ],
   ],
   (want, hint) =>
     answers(editCall(MODULE, 'if (ready) start();', `${hint}\nif (ready) start();`), want),
+);
+
+const REASONED_SKIPS = Array.from(
+  { length: 16_000 },
+  (_, at) => `// ${REASON}\n// eslint-disable-next-line no-console\nconsole.log(${at});\n`,
+).join('');
+
+// A check whose time grows with the square of the input takes several seconds on each of these.
+cases(
+  'an edit the hook judges within two seconds',
+  [
+    [
+      'a setting with a long run of spaces after its colon',
+      STOP,
+      `${LOG}\n`,
+      `/* eslint no-console:${' '.repeat(100_000)}x */\n${LOG}\n`,
+    ],
+    [
+      'one line changed in a file with 16,000 reasoned skips',
+      SILENT,
+      `${REASONED_SKIPS}export const total = 1;\n`,
+      `${REASONED_SKIPS}export const total = 2;\n`,
+    ],
+  ],
+  (want, before, after) => {
+    const started = performance.now();
+    answers(writeCall(MODULE, after, before), want);
+    const took = performance.now() - started;
+    assert.ok(took < 2000, `${Math.round(took)} ms`);
+  },
 );
 
 cases(
@@ -376,6 +417,18 @@ cases(
       `// eslint-disable-next-line no-console, no-alert\n${LOG}\n`,
       `// eslint-disable-next-line no-console\n${LOG}\n`,
     ],
+    [
+      'an old bare directive in the parameters of a function made an arrow function',
+      SILENT,
+      "export function handle(\n  // @ts-expect-error\n  event: number = 'x',\n) {\n  return event;\n}\n",
+      "export const handle = (\n  // @ts-expect-error\n  event: number = 'x',\n) => {\n  return event;\n};\n",
+    ],
+    [
+      'a new bare directive beside an old one in parentheses made a call',
+      STOP,
+      'export const total = (\n  // @ts-expect-error\n  order.total\n);\n',
+      `export const total = Number(\n  // @ts-expect-error\n  order.total\n);\n// @ts-expect-error\n${WRONG}\n`,
+    ],
   ],
   (want, before, after) => answers(writeCall(MODULE, after, before), want),
 );
@@ -418,15 +471,26 @@ cases(
     [
       'a bare skip in a function whose closing brace comes in the next edit',
       STOP,
-      '// eslint-disable-next-line no-console',
+      MODULE,
+      OPEN_BEFORE,
+      `${OPEN_BEFORE}export function report() {\n  // eslint-disable-next-line no-console\n  ${LOG}\n`,
     ],
-    ['a skip with its reason there', SILENT, `// eslint-disable-next-line no-console -- ${REASON}`],
+    [
+      'a skip with its reason there',
+      SILENT,
+      MODULE,
+      OPEN_BEFORE,
+      `${OPEN_BEFORE}export function report() {\n  // eslint-disable-next-line no-console -- ${REASON}\n  ${LOG}\n`,
+    ],
+    [
+      'a deleted line that opened a template string, whose text then reads as a directive',
+      SILENT,
+      TEST_FILE,
+      GENERATED_TEST,
+      GENERATED_TEST.replace('  const header = `// Generated file.\n', ''),
+    ],
   ],
-  (want, directive) => {
-    const before = 'export const ready = true;\n';
-    const after = `${before}export function report() {\n  ${directive}\n  ${LOG}\n`;
-    answers(writeCall(MODULE, after, before), want);
-  },
+  (want, rel, before, after) => answers(writeCall(rel, after, before), want),
 );
 
 cases(
@@ -522,6 +586,11 @@ cases(
       'a coverage range, which Vitest ends at stop',
       '/* v8 ignore start */',
       '/* v8 ignore start -- <reason> */, and /* v8 ignore stop */ after the code',
+    ],
+    [
+      'a coverage range in a string, which only a reason above can cover',
+      "export const hint = 'v8 ignore start';",
+      'Write it in this form: <reason> on the comment lines above',
     ],
     [
       'a duplication marker',
