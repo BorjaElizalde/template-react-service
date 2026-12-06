@@ -2,6 +2,9 @@
 paths:
   - "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
   - "**/knip.json"
+  - "**/knip.jsonc"
+  - "**/.knip.json"
+  - "**/.knip.jsonc"
   - "**/.jscpd.json"
   - "**/Makefile"
   - "**/*.mk"
