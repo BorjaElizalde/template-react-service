@@ -4,9 +4,10 @@
 // `types`, a `paths` or an `include` there must repeat the entries it keeps.
 {
   "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    // The newest ECMAScript year whose built-ins every browser of Vite's default build target has:
+    // Vite adds no polyfill, so tsc rejects what one of those browsers lacks.
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
     "module": "ESNext",
     "skipLibCheck": true,
     // No vitest/globals, so that tsc reports a test global a file uses without importing it.
@@ -32,5 +33,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests"]
+  "include": ["**/*"]
 }
