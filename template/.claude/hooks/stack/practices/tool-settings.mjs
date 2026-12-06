@@ -17,7 +17,9 @@ import {
 } from './settings.mjs';
 
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
-const KNIP = /(^|\/)knip(\.config)?\.[cm]?[jt]s$/;
+const KNIP = /(^|\/)knip(\.config|\.base)?\.[cm]?[jt]s$/;
+const PLAYWRIGHT = /(^|\/)playwright\.config\.[cm]?[jt]s$/;
+const JSCPD = /(^|\/)\.jscpd\.json$/;
 // knip reads the first of these it finds, so one before the edited file holds what knip read.
 const KNIP_CONFIGS = [
   'knip.json',
@@ -46,6 +48,9 @@ const EVERY_FILE = held([held('**/*')]);
 const VITEST_INCLUDE = held([held('**/*.{test,spec}.{js,jsx,ts,tsx,cjs,cts,mjs,mts}')]);
 const VITEST_LOOSE = ['passWithNoTests', 'allowOnly', 'dangerouslyIgnoreUnhandledErrors'];
 const TAG_LOOSE = ['skip', 'todo', 'fails', 'only'];
+// The least size of a copy that jscpd reports when its config sets none.
+const JSCPD_LEAST = { minLines: 5, minTokens: 50 };
+const EVERY_FORMAT = held([held('*')]);
 const LEVELS = new Map([
   ['off', 0],
   ['warn', 1],
@@ -62,7 +67,7 @@ export function* skipList(edit, name, before, after, cover = covers) {
       typeof item.value === 'string'
         ? uncovered([item.value], patterns, cover).length === 0
         : old.some((each) => canonical(each) === canonical(item));
-    if (item.own && !kept) yield changedSetting(edit, addedTo(edit, item, after), [], name);
+    if (item.own && !kept) yield changedSetting(edit, addedTo(edit, item, after), [], name, after);
   }
 }
 
@@ -71,7 +76,7 @@ function* nameList(edit, name, before, after) {
   const old = new Set(items(before).map(canonical));
   for (const item of items(after)) {
     if (item.own && !old.has(canonical(item))) {
-      yield changedSetting(edit, addedTo(edit, item, after), [], name);
+      yield changedSetting(edit, addedTo(edit, item, after), [], name, after);
     }
   }
 }
@@ -88,7 +93,8 @@ function* readList(edit, name, before, after) {
       : !kept.has(canonical(item)),
   );
   if (lost) {
-    yield changedSetting(edit, addedTo(edit, after, ...now), [before, ...items(before)], name);
+    const added = addedTo(edit, after, ...now);
+    yield changedSetting(edit, added, [before, ...items(before)], name, after);
   }
 }
 
@@ -97,7 +103,7 @@ function* readList(edit, name, before, after) {
 function scalar(looser) {
   return function* (edit, name, before, after) {
     if ((after === undefined || after.own) && looser(before?.value, after?.value)) {
-      yield changedSetting(edit, addedTo(edit, after), [before], name);
+      yield changedSetting(edit, addedTo(edit, after), [before], name, after);
     }
   };
 }
@@ -113,6 +119,19 @@ const level = scalar((was, is) => LEVELS.get(is) < (LEVELS.get(was) ?? 2));
 const filter = scalar(
   (was, is) => is !== undefined && canonical(held(is)) !== canonical(held(was)),
 );
+// Playwright's forbidOnly, which lets `.only` pass when false or unset. A value the check cannot
+// read, such as Playwright's own `!!process.env.CI`, counts as set.
+const forbidSwitch = scalar((was, is) =>
+  is === false ? was !== false : is === undefined && was !== undefined && was !== false,
+);
+// jscpd's exitCode, which fails the gate on a copy unless it is 0, as it is when unset.
+const exitCode = scalar((was, is) => failsWith(was) && !failsWith(is));
+// jscpd's least size of a copy, which lets more copies pass when it is higher.
+const least = (unset) => scalar((was, is) => is > (was ?? unset));
+
+function failsWith(code) {
+  return typeof code === 'number' && code !== 0;
+}
 
 // Vitest's retry: a count, or an object whose count is 0 when it has none.
 function retries(value) {
@@ -121,10 +140,11 @@ function retries(value) {
   return typeof value.count?.value === 'number' ? value.count.value : 0;
 }
 
-// What a tsconfig, a knip config or a Vitest config can switch off. An edit loosens it when
-// it writes a looser value or takes away a check it held, in the file or in its base. A file
-// that held no config, such as a new one, held no setting, not the tool's defaults. Each branch
-// of the config is judged on its own, and a line the reader did not read by its setting's name.
+// What a tsconfig, a knip, Vitest or Playwright config, or .jscpd.json can switch off. An edit
+// loosens it when it writes a looser value or takes away a check it held, in the file or in its
+// base. A file that held no config, such as a new one, held no setting, not the tool's defaults.
+// Each branch of the config is judged on its own, and a line the reader did not read by its
+// setting's name.
 export function* loosenings(edit, fresh, old) {
   const tool = toolFor(edit.rel);
   const reads = [
@@ -150,6 +170,8 @@ function* judged(edit, tool, earlier, config) {
 function toolFor(rel) {
   if (TSCONFIG.test(rel)) return { config: tsconfigOf, settings: tsconfigSettings };
   if (KNIP.test(rel)) return { config: configOf, settings: knipSettings, before: knipBefore };
+  if (PLAYWRIGHT.test(rel)) return { config: configOf, settings: playwrightSettings };
+  if (JSCPD.test(rel)) return { config: configOf, settings: jscpdSettings };
   return { config: configOf, settings: vitestSettings };
 }
 
@@ -215,22 +237,26 @@ function knipBefore(rel) {
   return null;
 }
 
-// The test settings of vitest.config.* or vite.config.*, at the root and in each project. A
-// project is compared with the project of `earlier` that has its name, else its place.
+// The test settings of vitest.config.* or vite.config.*, at the root and in each project.
 function* vitestSettings(config, earlier) {
   const test = at(config, 'test');
   yield* testSettings('', test);
-  const names = items(at(earlier, 'test', 'projects')).map(projectName);
-  for (const [index, project] of items(at(test, 'projects')).entries()) {
-    const name = projectName(project);
-    const place = name === undefined ? -1 : names.indexOf(name);
-    yield* testSettings(`projects.${place < 0 ? index : place}.`, at(project, 'test'));
-  }
+  const named = projects(at(test, 'projects'), at(earlier, 'test', 'projects'), ['test', 'name']);
+  for (const [prefix, project] of named) yield* testSettings(prefix, at(project, 'test'));
 }
 
-function projectName(project) {
-  const name = at(project, 'test', 'name')?.value;
-  return typeof name === 'string' ? name : undefined;
+// Each project of a list, keyed by the project of the earlier list that has its name, else by
+// its place.
+function* projects(list, earlier, namePath) {
+  const nameOf = (project) => {
+    const name = at(project, ...namePath)?.value;
+    return typeof name === 'string' ? name : undefined;
+  };
+  const names = items(earlier).map(nameOf);
+  for (const [index, project] of items(list).entries()) {
+    const place = nameOf(project) === undefined ? -1 : names.indexOf(nameOf(project));
+    yield [`projects.${place < 0 ? index : place}.`, project];
+  }
 }
 
 function* testSettings(prefix, test) {
@@ -253,6 +279,32 @@ function* testSettings(prefix, test) {
     const name = `${prefix}tags.${at(tag, 'name')?.value}`;
     for (const key of TAG_LOOSE) yield [`${name}.${key}`, looseSwitch, at(tag, key)];
     yield [`${name}.retry`, count, at(tag, 'retry')];
+  }
+}
+
+// playwright.config.*, at the root and in each project. forbidOnly is the root's alone.
+function* playwrightSettings(config, earlier) {
+  yield ['forbidOnly', forbidSwitch, at(config, 'forbidOnly')];
+  yield* runSettings('', config);
+  const named = projects(at(config, 'projects'), at(earlier, 'projects'), ['name']);
+  for (const [prefix, project] of named) yield* runSettings(prefix, project);
+}
+
+function* runSettings(prefix, project) {
+  yield [`${prefix}testIgnore`, skipList, at(project, 'testIgnore')];
+  yield [`${prefix}grep`, filter, at(project, 'grep')];
+  yield [`${prefix}grepInvert`, nameList, at(project, 'grepInvert')];
+  yield [`${prefix}retries`, count, at(project, 'retries')];
+}
+
+// .jscpd.json. A threshold is not judged: with an exitCode, jscpd 5.4.3 fails on any copy.
+function* jscpdSettings(config) {
+  yield ['ignore', skipList, at(config, 'ignore')];
+  yield ['ignorePattern', nameList, at(config, 'ignorePattern')];
+  yield ['exitCode', exitCode, at(config, 'exitCode')];
+  yield ['format', readList, at(config, 'format') ?? EVERY_FORMAT];
+  for (const [name, unset] of Object.entries(JSCPD_LEAST)) {
+    yield [name, least(unset), at(config, name)];
   }
 }
 

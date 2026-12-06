@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   REMIND,
@@ -308,6 +309,95 @@ cases(
     ],
   ],
   (want, old, fresh) => answers(writeCall(ESLINT, fresh, old), want),
+);
+
+const SEED_WHY = `no-console: the seed script prints its progress. ${TRIED}`;
+const BOOT_WHY = `no-console: the boot banner prints before the logger loads. ${TRIED}`;
+const offEntry = (file) =>
+  `  {\n    files: ['${file}'],\n    rules: { 'no-console': 'off' },\n  },\n`;
+const reasonLine = (why, indent = '  ') => `${indent}// ${why}\n`;
+const eslintWith = (...lines) =>
+  `${BASE_IMPORT}export default [\n  ...base,\n${lines.join('')}];\n`;
+const SEED = offEntry('scripts/seed.ts');
+const REASONED_BOOT = eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'));
+const KNIP_LIST =
+  "import base from './knip.base.js';\n\nexport default {\n  ...base,\n  ignore: [\n" +
+  '    ...base.ignore,\n  ],\n};\n';
+const GENERATED_REASON = `  // The client is generated. ${TRIED}\n`;
+const knipListed = (...items) =>
+  KNIP_LIST.replace('  ignore: [\n', `${GENERATED_REASON}  ignore: [\n`).replace(
+    '    ...base.ignore,\n',
+    `    ...base.ignore,\n${items.map((item) => `    '${item}',\n`).join('')}`,
+  );
+
+cases(
+  'a reason above the first line of an ESLint entry or a list of several lines',
+  [
+    [
+      'a new entry, with its reason above its first line',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(reasonLine(SEED_WHY), SEED),
+    ],
+    [
+      'a new entry, with its reason above its files',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(SEED.replace('    files', `${reasonLine(SEED_WHY, '    ')}    files`)),
+    ],
+    [
+      'a new entry, with its reason above its rules',
+      REMIND,
+      ESLINT,
+      SEEDED_ESLINT,
+      eslintWith(SEED.replace('    rules', `${reasonLine(SEED_WHY, '    ')}    rules`)),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with a new reason above it',
+      REMIND,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), reasonLine(SEED_WHY), SEED),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with its reason written again',
+      SILENT,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), reasonLine(BOOT_WHY), SEED),
+    ],
+    [
+      'an entry beside a reasoned one with the same rules line, with no reason',
+      STOP,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/boot.ts'), SEED),
+    ],
+    [
+      'the files of a reasoned entry widened, with its old reason above its first line',
+      STOP,
+      ESLINT,
+      REASONED_BOOT,
+      eslintWith(reasonLine(BOOT_WHY), offEntry('src/**')),
+    ],
+    [
+      'a path added in a list, with the reason above the list',
+      REMIND,
+      'knip.js',
+      KNIP_LIST,
+      knipListed('src/generated/**'),
+    ],
+    [
+      'a path added in a list, with an old reason above the list',
+      STOP,
+      'knip.js',
+      knipListed('src/generated/**'),
+      knipListed('src/generated/**', 'src/legacy/**'),
+    ],
+  ],
+  (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
 );
 
 // A project's own config before the README's merge step, and the same config merged into the
@@ -732,6 +822,14 @@ cases(
       "'tests/**/*.test.ts'] }",
       "'tests/**/*.test.ts'], passWithNoTests: true }",
     ],
+    [
+      'test settings assigned after the config is written, a failed test run again',
+      STOP,
+      'vitest.config.ts',
+      ASSIGNED,
+      "'tests/**/*.test.ts'] }",
+      "'tests/**/*.test.ts'], retry: 2 }",
+    ],
   ],
   (want, rel, file, old, fresh) => answers(editCall(rel, old, fresh, file), want),
 );
@@ -796,6 +894,288 @@ cases(
     ['a path taken away', SILENT, "globalIgnores(['dist'])", 'globalIgnores([])'],
   ],
   (want, old, fresh) => answers(editCall(ESLINT, old, fresh, GLOBAL_IGNORES), want),
+);
+
+const PLAYWRIGHT = 'playwright.config.ts';
+const PLAYWRIGHT_IMPORT = "import { defineConfig, devices } from '@playwright/test';\n\n";
+const CHROMIUM = "{ name: 'chromium', use: { ...devices['Desktop Chrome'] } },\n";
+const FLAKY_CHROMIUM = CHROMIUM.replace("'chromium',", "'chromium', grepInvert: /@flaky/,");
+const FIREFOX = "{ name: 'firefox', use: { ...devices['Desktop Firefox'] } },\n";
+const firefoxWith = (setting) => FIREFOX.replace("'firefox',", `'firefox', ${setting},`);
+// The settings Playwright's own starter config writes, with these projects.
+const playwrightWith = (...projects) =>
+  `${PLAYWRIGHT_IMPORT}export default defineConfig({\n  testDir: './e2e',\n` +
+  '  forbidOnly: !!process.env.CI,\n  retries: process.env.CI ? 2 : 0,\n' +
+  `  projects: [\n${projects.map((project) => `    ${project}`).join('')}  ],\n});\n`;
+const PLAYWRIGHT_CONFIG = playwrightWith(CHROMIUM, FIREFOX);
+const TEST_DIR = "testDir: './e2e',\n";
+
+cases(
+  'a Playwright setting',
+  [
+    ['forbidOnly set to false', STOP, 'forbidOnly: !!process.env.CI', 'forbidOnly: false'],
+    ['forbidOnly taken away', STOP, '  forbidOnly: !!process.env.CI,\n', ''],
+    ['forbidOnly set to true', SILENT, 'forbidOnly: !!process.env.CI', 'forbidOnly: true'],
+    [
+      'forbidOnly set to false, with the reason above',
+      REMIND,
+      'forbidOnly: !!process.env.CI',
+      `// forbidOnly: ${WHY}\n  // ${TRIED}\n  forbidOnly: false`,
+    ],
+    ['a path skipped', STOP, TEST_DIR, `${TEST_DIR}  testIgnore: '**/legacy/**',\n`],
+    ['a test filter', STOP, TEST_DIR, `${TEST_DIR}  grep: /@smoke/,\n`],
+    ['tests left out by a filter', STOP, TEST_DIR, `${TEST_DIR}  grepInvert: /@flaky/,\n`],
+    ['a timeout', SILENT, TEST_DIR, `${TEST_DIR}  timeout: 60_000,\n`],
+  ],
+  (want, old, fresh) => answers(editCall(PLAYWRIGHT, old, fresh, PLAYWRIGHT_CONFIG), want),
+);
+
+cases(
+  'Playwright retries, `process.env.CI ? 2 : 0`, in each branch',
+  [
+    ['the CI branch raised', STOP, '? 2 : 0', '? 3 : 0'],
+    ['the local branch raised', STOP, '? 2 : 0', '? 2 : 1'],
+    ['the CI branch lowered', SILENT, '? 2 : 0', '? 1 : 0'],
+    ['both set to the CI count', STOP, 'process.env.CI ? 2 : 0', '2'],
+    ['both set to none', SILENT, 'process.env.CI ? 2 : 0', '0'],
+    [
+      'the CI branch raised, with the reason above',
+      REMIND,
+      '  retries: process.env.CI ? 2 : 0',
+      `  // retries: ${WHY}\n  // ${TRIED}\n  retries: process.env.CI ? 3 : 0`,
+    ],
+  ],
+  (want, old, fresh) => answers(editCall(PLAYWRIGHT, old, fresh, PLAYWRIGHT_CONFIG), want),
+);
+
+cases(
+  'a Playwright project',
+  [
+    ['run again', STOP, [CHROMIUM, FIREFOX], [CHROMIUM, firefoxWith('retries: 2')]],
+    ['a path skipped', STOP, [CHROMIUM, FIREFOX], [CHROMIUM, firefoxWith('testIgnore: /visual/')]],
+    [
+      'tests left out by a filter',
+      STOP,
+      [CHROMIUM, FIREFOX],
+      [CHROMIUM, firefoxWith('grepInvert: [/@flaky/]')],
+    ],
+    ['moved, with its filter', SILENT, [FLAKY_CHROMIUM, FIREFOX], [FIREFOX, FLAKY_CHROMIUM]],
+    [
+      'renamed, with its filter',
+      SILENT,
+      [FLAKY_CHROMIUM, FIREFOX],
+      [FLAKY_CHROMIUM.replace("'chromium'", "'chrome'"), FIREFOX],
+    ],
+  ],
+  (want, before, after) =>
+    answers(writeCall(PLAYWRIGHT, playwrightWith(...after), playwrightWith(...before)), want),
+);
+
+const NEW_PLAYWRIGHT = `${PLAYWRIGHT_IMPORT}export default defineConfig({\n  ${TEST_DIR}});\n`;
+
+cases(
+  'a new Playwright config',
+  [
+    ['with no forbidOnly', SILENT, NEW_PLAYWRIGHT],
+    [
+      'with forbidOnly set to false',
+      STOP,
+      NEW_PLAYWRIGHT.replace(TEST_DIR, `${TEST_DIR}  forbidOnly: false,\n`),
+    ],
+    ['with the starter config', STOP, PLAYWRIGHT_CONFIG],
+  ],
+  (want, content) => answers(writeCall(PLAYWRIGHT, content), want),
+);
+
+const ASSIGNED_PLAYWRIGHT =
+  `${PLAYWRIGHT_IMPORT}const config = defineConfig({ ${TEST_DIR.trim()} });\n\n` +
+  "config.projects = [{ name: 'chromium' }];\n\nexport default config;\n";
+
+cases(
+  'a Playwright config in a shape the check reads in parts',
+  [
+    [
+      'a project assigned after the config is written, tests left out by a filter',
+      STOP,
+      "{ name: 'chromium' }",
+      "{ name: 'chromium', grepInvert: [/@flaky/] }",
+    ],
+    [
+      'a project assigned after the config is written, run again',
+      STOP,
+      "{ name: 'chromium' }",
+      "{ name: 'chromium', retries: 2 }",
+    ],
+    [
+      'a project assigned after the config is written, a timeout',
+      SILENT,
+      "{ name: 'chromium' }",
+      "{ name: 'chromium', timeout: 60_000 }",
+    ],
+    [
+      'forbidOnly set to false by Object.assign',
+      STOP,
+      'config.projects',
+      'Object.assign(config, { forbidOnly: false });\n\nconfig.projects',
+    ],
+  ],
+  (want, old, fresh) => answers(editCall(PLAYWRIGHT, old, fresh, ASSIGNED_PLAYWRIGHT), want),
+);
+
+const templateFile = (rel) =>
+  readFileSync(new URL(`../../template/${rel}`, import.meta.url), 'utf8');
+
+cases(
+  "a template base file, judged as the file's own",
+  [
+    [
+      'eslint.base.js, a rule switched off',
+      STOP,
+      'eslint.base.js',
+      "'no-console': 'error'",
+      "'no-console': 'off'",
+    ],
+    [
+      'eslint.base.js, a rule switched off with the reason above',
+      REMIND,
+      'eslint.base.js',
+      "      'no-console': 'error',",
+      `      // no-console: ${WHY}\n      // ${TRIED}\n      'no-console': 'off',`,
+    ],
+    [
+      'eslint.base.js, a rule added as error',
+      SILENT,
+      'eslint.base.js',
+      "      'no-console': 'error',",
+      "      'no-console': 'error',\n      'no-alert': 'error',",
+    ],
+    [
+      'eslint.base.js, a path ESLint skips',
+      STOP,
+      'eslint.base.js',
+      "      'knip.base.js',\n",
+      "      'knip.base.js',\n      'src/legacy',\n",
+    ],
+    [
+      'knip.base.js, a path ignored',
+      STOP,
+      'knip.base.js',
+      "'eslint.base.js'],",
+      "'eslint.base.js', 'src/generated/**'],",
+    ],
+    [
+      'knip.base.js, a path ignored with the reason above',
+      REMIND,
+      'knip.base.js',
+      "  ignore: ['.claude/**', 'eslint.base.js'],",
+      `  // The client is generated. ${TRIED}\n  ignore: ['.claude/**', 'eslint.base.js', 'src/generated/**'],`,
+    ],
+    [
+      'knip.base.js, a dependency ignored',
+      STOP,
+      'knip.base.js',
+      "'jscpd', 'prettier'",
+      "'jscpd', 'prettier', 'sharp'",
+    ],
+    [
+      'knip.base.js, an entry added',
+      SILENT,
+      'knip.base.js',
+      "'scripts/placement-audit.mjs'",
+      "'scripts/placement-audit.mjs', 'src/worker.ts'",
+    ],
+  ],
+  (want, rel, old, fresh) => {
+    const file = templateFile(rel);
+    assert.ok(file.includes(old), `${rel} holds ${old}`);
+    answers(editCall(rel, old, fresh, file), want);
+  },
+);
+
+const JSCPD = '.jscpd.json';
+const JSCPD_CONFIG = templateFile(JSCPD);
+const LAST_NOTE = '"them. Tests are left out."';
+const noted = (note) => [LAST_NOTE, `${LAST_NOTE},\n    "${note}"`];
+const SRC_IGNORED = ['"ignore": ["tests/**"]', '"ignore": ["tests/**", "src/**"]'];
+const GENERATED_NOTE = `src/** is generated. ${TRIED}`;
+const FORMATS = '"format": ["typescript", "tsx", "javascript", "jsx"]';
+
+cases(
+  'a setting in .jscpd.json',
+  [
+    ['a path ignored', STOP, JSCPD_CONFIG, SRC_IGNORED],
+    [
+      'a path ignored, with the reason in an item the edit adds to the "//" list',
+      SILENT,
+      JSCPD_CONFIG,
+      SRC_IGNORED,
+      noted(GENERATED_NOTE),
+    ],
+    [
+      'a path ignored, with the reason in an item the "//" list held',
+      STOP,
+      JSCPD_CONFIG.replace(...noted(GENERATED_NOTE)),
+      SRC_IGNORED,
+    ],
+    [
+      'a path ignored, with a why only',
+      STOP,
+      JSCPD_CONFIG,
+      SRC_IGNORED,
+      noted('src/** is generated.'),
+    ],
+    [
+      'a code pattern skipped',
+      STOP,
+      JSCPD_CONFIG,
+      ['"ignorePattern": [', '"ignorePattern": ["TODO", '],
+    ],
+    ['exitCode 0', STOP, JSCPD_CONFIG, ['"exitCode": 1', '"exitCode": 0']],
+    ['exitCode taken away', STOP, JSCPD_CONFIG, ['  "exitCode": 1,\n', '']],
+    ['exitCode 2, which fails too', SILENT, JSCPD_CONFIG, ['"exitCode": 1', '"exitCode": 2']],
+    ['minLines raised', STOP, JSCPD_CONFIG, ['"minLines": 9', '"minLines": 12']],
+    ['minLines lowered', SILENT, JSCPD_CONFIG, ['"minLines": 9', '"minLines": 7']],
+    [
+      'minLines taken away, which jscpd reads as 5',
+      SILENT,
+      JSCPD_CONFIG,
+      ['  "minLines": 9,\n', ''],
+    ],
+    ['minTokens raised', STOP, JSCPD_CONFIG, ['"minTokens": 50', '"minTokens": 80']],
+    ['a format dropped', STOP, JSCPD_CONFIG, [FORMATS, '"format": ["typescript", "tsx"]']],
+    ['a format added', SILENT, JSCPD_CONFIG, [FORMATS, FORMATS.replace('"jsx"', '"jsx", "css"')]],
+    [
+      'the formats taken away, which reads every format',
+      SILENT,
+      JSCPD_CONFIG,
+      [`  ${FORMATS},\n`, ''],
+    ],
+    [
+      'a threshold, which jscpd applies beside exitCode',
+      SILENT,
+      JSCPD_CONFIG,
+      ['"noTips": true', '"noTips": true,\n  "threshold": 50'],
+    ],
+    [
+      'a comment, which jscpd cannot read',
+      STOP,
+      JSCPD_CONFIG,
+      ['  "minLines"', `  // minLines: ${REASON}\n  "minLines"`],
+    ],
+    [
+      'a trailing comma, which jscpd cannot read',
+      STOP,
+      JSCPD_CONFIG,
+      ['"noTips": true', '"noTips": true,'],
+    ],
+  ],
+  (want, file, ...replacements) => {
+    const fresh = replacements.reduce((text, [old, replacement]) => {
+      assert.ok(text.includes(old), `${JSCPD} holds ${old}`);
+      return text.replace(old, replacement);
+    }, file);
+    answers(writeCall(JSCPD, fresh, file), want);
+  },
 );
 
 const MAKEFILE =
@@ -992,6 +1372,11 @@ cases(
       'a removed entry',
       editCall('tsconfig.json', '  "extends": "./tsconfig.base.json",\n', '', TSCONFIG),
       '- removed `"extends": "./tsconfig.base.json",`',
+    ],
+    [
+      'where a reason in .jscpd.json goes',
+      writeCall(JSCPD, JSCPD_CONFIG.replace(...SRC_IGNORED), JSCPD_CONFIG),
+      'an item the edit adds to the "//" list',
     ],
   ],
   (edit, entry) => {

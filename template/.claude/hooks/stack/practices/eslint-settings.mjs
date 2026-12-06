@@ -117,6 +117,7 @@ function rulesAt(entries, path) {
         level,
         options,
         setting,
+        entry,
         paths: [at(entry, 'files'), at(entry, 'ignores')],
       });
     }
@@ -139,21 +140,22 @@ function levelOf(setting) {
 function* ruleAt(edit, rule, then, now) {
   const added = now?.setting.own ? addedTo(edit, now.setting, ...now.paths) : [];
   if (now && now.level < (then?.level ?? 2) && added.length > 0) {
-    yield changedSetting(edit, added, [], rule);
+    yield changedSetting(edit, added, [], rule, now.entry);
     return;
   }
   if (then?.level !== 2) return;
   const before = [then.setting, ...then.paths];
   if (now?.level === 2) {
     if (!RESTRICTED.has(rule) || !dropsItems(then.options, now.options)) return;
-    const found = changedSetting(edit, added, before, rule);
+    const found = changedSetting(edit, added, before, rule, now.entry);
     const hint = `start its list from \`${RESTRICTED.get(rule)}\`, which eslint.base.js exports`;
-    yield loosening(`${found.text}: it drops items of the list; ${hint}`, found.addedLines);
+    const text = `${found.text}: it drops items of the list; ${hint}`;
+    yield loosening(text, found.addedLines, found.head);
     return;
   }
   // A looser level from another file, such as the base's for its logger, is that file's.
   if (now && !now.setting.own) return;
-  yield changedSetting(edit, added, before, rule);
+  yield changedSetting(edit, added, before, rule, now?.entry);
 }
 
 // no-restricted-imports takes its items in the paths and patterns of an object.

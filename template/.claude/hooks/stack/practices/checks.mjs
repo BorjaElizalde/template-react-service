@@ -3,15 +3,18 @@ import * as comments from './comments.mjs';
 import * as config from './config.mjs';
 import * as eslintSettings from './eslint-settings.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
+import { at, configOf, items } from './settings.mjs';
 import { hashComments, parse } from './source.mjs';
 import * as testing from './testing.mjs';
 import * as toolSettings from './tool-settings.mjs';
 
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
-// The configs written as scripts that can switch a check off.
-const SCRIPT_CONFIG = /(^|\/)(eslint\.config|knip(\.config)?|vite(st)?\.config)\.[cm]?[jt]s$/;
-const ESLINT_CONFIG = /(^|\/)eslint\.config\.[cm]?[jt]s$/;
+// The configs written as scripts that can switch a check off, the template's bases among them.
+const SCRIPT_CONFIG =
+  /(^|\/)((eslint|knip|playwright|vite|vitest)\.config|knip|(eslint|knip)\.base)\.[cm]?[jt]s$/;
+const ESLINT_CONFIG = /(^|\/)eslint\.(config|base)\.[cm]?[jt]s$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
+const JSCPD = /(^|\/)\.jscpd\.json$/;
 // pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
 const PRE_COMMIT = /(^|\/)(\.pre-commit-config|pre-commit\.base)\.yaml$/;
 const MAKEFILE = /(^|\/)Makefile$/;
@@ -27,6 +30,10 @@ export function* findings(edit) {
   }
   if (TSCONFIG.test(edit.rel)) {
     yield* tsconfigFindings(edit);
+    return;
+  }
+  if (JSCPD.test(edit.rel)) {
+    yield* jscpdFindings(edit);
     return;
   }
   if (!HASH_COMMENTED.test(edit.rel)) return;
@@ -63,4 +70,22 @@ function* tsconfigFindings(edit) {
   const found = toolSettings.loosenings(edit, fresh, old);
   yield* config.stopUnwritten(edit, fresh.comments, old?.comments ?? [], found);
   yield* comments.inSource(edit, fresh, old);
+}
+
+function* jscpdFindings(edit) {
+  yield* config.stopUnreadJson(edit);
+  const fresh = parse(edit.rel, edit.new);
+  if (fresh === null) return;
+  const old = parse(edit.rel, edit.old);
+  const found = toolSettings.loosenings(edit, fresh, old);
+  const earlier = old ? notesOf(edit.rel, old) : [];
+  yield* config.stopUnlisted(edit, notesOf(edit.rel, fresh), earlier, found);
+}
+
+// jscpd reads no comment, so .jscpd.json holds its notes as the items of its "//" list.
+function notesOf(rel, parsed) {
+  const notes = items(at(configOf(rel, parsed.file), '//'));
+  return notes
+    .filter((each) => typeof each.value === 'string')
+    .map((each) => ({ text: each.value }));
 }
