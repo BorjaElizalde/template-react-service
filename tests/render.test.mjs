@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
   appendFileSync,
   chmodSync,
@@ -151,6 +152,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateAcrossReleases(t, out, agentic, versions, project);
   await checkTheRenderedHarness(t, project);
   await checkANewProjectsGate(t, project);
+  await checkTheVulnerabilityWarning(t, out, project);
   await checkTheFormatHook(t, out, project);
   await checkThePracticesGuard(t, out, project);
   await checkMakeClaude(t, out, project);
@@ -334,6 +336,66 @@ async function checkANewProjectsGate(t, project) {
       assertPasses(prettier, [...settings, '--check', ...new Set(scripts)], { cwd: ROOT });
     },
   );
+}
+
+const FOUND =
+  'npm audit found 2 vulnerabilities (1 moderate, 1 high): run npm audit for the detail';
+const FOUND_NONE = 'npm audit found 0 vulnerabilities';
+const NOT_RUN = 'npm audit could not run, so no dependency was checked: run npm audit to see why';
+
+// A stub of the registry stands for the advisories, which change each day.
+async function checkTheVulnerabilityWarning(t, out, project) {
+  const stub = spawn(process.execPath, [join(ROOT, 'tests/advisory-registry.mjs')]);
+  try {
+    const [port] = await once(stub.stdout, 'data');
+    const stubAnswering = (kind) => `http://127.0.0.1:${String(port).trim()}/${kind}/`;
+    const refusing = 'http://127.0.0.1:9/';
+    const auditEnv = (registry, githubActions) => ({
+      ...process.env,
+      npm_config_registry: registry,
+      npm_config_cache: join(out, 'npm-cache'),
+      GITHUB_ACTIONS: githubActions,
+    });
+    const saidBy = (registry, githubActions = '') => {
+      const env = auditEnv(registry, githubActions);
+      const { ok, output } = outcome('make', ['-s', '-C', project, 'vulnerabilities'], { env });
+      assert.ok(ok, output);
+      return output;
+    };
+    await t.test(
+      'make gate passes with a known vulnerability, and says how many, how severe and how to see them',
+      () => {
+        const env = auditEnv(stubAnswering('advisories'), '');
+        const { ok, output } = outcome('make', ['-s', '-C', project, 'gate'], { env });
+        assert.ok(ok, output);
+        assert.ok(output.split('\n').includes(FOUND), output);
+      },
+    );
+    await t.test(
+      'make vulnerabilities says in one line that npm audit found none, or could not run',
+      () => {
+        assert.equal(saidBy(stubAnswering('none')), `${FOUND_NONE}\n`);
+        assert.equal(saidBy(refusing), `${NOT_RUN}\n`);
+      },
+    );
+    // npm alone waits 75 s or more on an address that never answers, and 300 s on this stub.
+    await t.test(
+      'make vulnerabilities gives up on a registry that never answers after 10 s',
+      () => {
+        const start = Date.now();
+        assert.equal(saidBy(stubAnswering('silent')), `${NOT_RUN}\n`);
+        const seconds = (Date.now() - start) / 1000;
+        assert.ok(seconds < 20, `${seconds} s`);
+      },
+    );
+    await t.test('in GitHub Actions, each warning is a ::warning:: workflow command', () => {
+      assert.equal(saidBy(stubAnswering('advisories'), 'true'), `::warning::${FOUND}\n`);
+      assert.equal(saidBy(refusing, 'true'), `::warning::${NOT_RUN}\n`);
+      assert.equal(saidBy(stubAnswering('none'), 'true'), `${FOUND_NONE}\n`);
+    });
+  } finally {
+    stub.kill();
+  }
 }
 
 async function checkTheFormatHook(t, out, project) {

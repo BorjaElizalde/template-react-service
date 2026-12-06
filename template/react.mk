@@ -7,7 +7,8 @@ BIN := node_modules/.bin
 # npm writes this file last in each install, so it is newer than the manifests it installed.
 INSTALLED := node_modules/.package-lock.json
 
-.PHONY: commit-hooks lint lint-check typecheck dead-code placement duplication test gate
+.PHONY: commit-hooks lint lint-check typecheck dead-code placement duplication test vulnerabilities \
+  gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
@@ -75,5 +76,24 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
-gate: lint-check typecheck dead-code placement duplication test ## Run every local check.
+# In GitHub Actions, a line that starts with ::warning:: shows as an annotation on the run.
+ANNOTATION := $(if $(GITHUB_ACTIONS),::warning::)
+# npm's --fetch-timeout leaves the connection to the OS, which gives up on a registry that never
+# answers after 75 s or more, so Node stops the audit after 10 s.
+AUDIT := node -e "require('node:child_process').spawnSync('npm', ['audit'], \
+  { stdio: 'inherit', timeout: 10_000 })"
+
+# The audit only warns: npm audit fails on a new advisory, on an advisory with no fix and on a
+# registry error, and no PR causes any of them. Tried failing the gate on an advisory at
+# --audit-level=moderate, but that fails a PR that changes no dependency.
+vulnerabilities: package-lock.json ## Warn of each dependency with a known vulnerability.
+	@summary="$$($(AUDIT) 2>/dev/null | grep -E '^(found )?[0-9]+ .*vulnerabilit')"; \
+	  case "$$summary" in \
+	    "found 0 vulnerabilities") echo "npm audit $$summary" ;; \
+	    "") echo "$(ANNOTATION)npm audit could not run, so no dependency was checked:" \
+	      "run npm audit to see why" ;; \
+	    *) echo "$(ANNOTATION)npm audit found $$summary: run npm audit for the detail" ;; \
+	  esac
+
+gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
 	@echo "All gate checks passed!"

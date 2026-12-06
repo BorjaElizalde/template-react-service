@@ -43,4 +43,5 @@ rules and in review: never approximate one with a lint rule that guesses.
 - No defensive code for a case that cannot happen: not for input a type or a schema already
   guarantees, nor for a value our own code never produces
 - `make gate` runs every check: ESLint and Prettier, `tsc`, knip, the placement audit, jscpd and
-  Vitest. `make lint` fixes what ESLint and Prettier can fix
+  Vitest. It also warns of each dependency with a known vulnerability, and never fails on one:
+  `npm audit` shows the detail. `make lint` fixes what ESLint and Prettier can fix
