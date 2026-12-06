@@ -189,10 +189,10 @@ cases(
       '"strict": true,\n    "paths": { "@lib/*": ["./src/lib/*"] }',
     ],
     [
-      'a folder to read',
+      'a folder beside the project to read',
       SILENT,
       '"strict": true\n  }',
-      '"strict": true\n  },\n  "include": ["src", "tests", "e2e"]',
+      '"strict": true\n  },\n  "include": ["**/*", "../shared"]',
     ],
     [
       'strict off with the reason above',
@@ -698,8 +698,8 @@ cases(
       '"extends": "./tsconfig.base.json",\n  "include": ["src"]',
     ],
     [
-      'an include that adds a folder',
-      SILENT,
+      "an include of the app's folders, which drops the config files",
+      STOP,
       '"extends": "./tsconfig.base.json"',
       '"extends": "./tsconfig.base.json",\n  "include": ["src", "tests", "e2e"]',
     ],

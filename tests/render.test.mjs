@@ -689,10 +689,43 @@ async function checkEachLeg(t, project) {
       assert.ok(readFileSync(join(project, 'src/app/case.ts'), 'utf8').includes('import type {'));
     });
   });
+  const wrong = "export const count: number = 'three';\n";
   await t.test('make typecheck fails on a type error', () => {
-    const wrong = "export const count: number = 'three';\n";
     withFiles(project, { 'src/app/case.ts': wrong }, () => assertFails(project, 'typecheck'));
   });
+  await t.test('make typecheck fails on a type error in vitest.config.ts', () => {
+    const config = join(project, 'vitest.config.ts');
+    const seeded = readFileSync(config, 'utf8');
+    try {
+      writeFileSync(config, seeded.replace('globals: true', "globals: 'yes'"));
+      assertFails(project, 'typecheck');
+    } finally {
+      writeFileSync(config, seeded);
+    }
+  });
+  await t.test(
+    'make typecheck fails on a type error in a config file, an end-to-end spec and a second folder',
+    () => {
+      const files = ['playwright.config.ts', 'e2e/home.spec.ts', 'tools/gen.ts'];
+      const typecheck = ['-s', '-C', project, 'typecheck'];
+      const passed = files.filter((file) =>
+        withFiles(project, { [file]: wrong }, () => outcome('make', typecheck).ok),
+      );
+      assert.deepEqual(passed, []);
+    },
+  );
+  await t.test(
+    "make typecheck accepts the built-ins of Vite's default build target, and no newer one",
+    () => {
+      const current =
+        "export const last = [1, 2].at(-1);\nexport const own = Object.hasOwn({}, 'a');\n" +
+        "export const dashes = 'a-b'.replaceAll('-', '_');\n";
+      withFiles(project, { 'src/app/case.ts': current }, () => assertMakes(project, 'typecheck'));
+      // ES2023's toSorted needs Firefox 115, one version above the target.
+      const newer = 'export const sorted = [2, 1].toSorted();\n';
+      withFiles(project, { 'src/app/case.ts': newer }, () => assertFails(project, 'typecheck'));
+    },
+  );
   await t.test('make typecheck fails on a test global that src/ uses with no import', () => {
     const spied = 'export function spied(): void {\n  expect(vi.fn()).not.toHaveBeenCalled();\n}\n';
     withFiles(project, { 'src/app/case.ts': spied }, () => assertFails(project, 'typecheck'));
