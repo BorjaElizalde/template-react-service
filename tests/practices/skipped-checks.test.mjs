@@ -81,6 +81,22 @@ cases(
       SILENT,
       `/* eslint no-console: "off" -- ${REASON} */\n${LOG}`,
     ],
+    ['a rule raised to error alone', SILENT, `/* eslint no-console: "error" */\n${LOG}`],
+    [
+      "a rule set to error with options, which replace the config's",
+      STOP,
+      `/* eslint no-restricted-syntax: ["error", "WithStatement"] */\n${LOG}`,
+    ],
+    [
+      'a rule set to error with an empty list',
+      STOP,
+      `/* eslint no-restricted-imports: ["error", {"paths": []}] */\n${LOG}`,
+    ],
+    [
+      'a setting ESLint cannot read, which may switch any rule off',
+      STOP,
+      `/* eslint no-console: error no-alert: off */\n${LOG}`,
+    ],
     ['eslint-enable, which skips nothing', SILENT, `${LOG}\n/* eslint-enable no-console */`],
     ['a global declared for ESLint', SILENT, `/* global process */\n${LOG}`],
     [
@@ -154,8 +170,32 @@ cases(
       `// The generated client has no types.\n// ${TRIED}\n// @ts-nocheck`,
     ],
     ['@ts-check, which skips nothing', SILENT, '// @ts-check'],
+    ['@ts-ignore on the last line of a block comment', STOP, '/* typed later\n   @ts-ignore */'],
+    [
+      '@ts-expect-error on the last line of a block comment, no reason',
+      STOP,
+      '/* typed later\n   @ts-expect-error */',
+    ],
+    [
+      '@ts-expect-error on the last line of a block comment, after its reason',
+      REMIND,
+      `/* ${REASON}\n   @ts-expect-error */`,
+    ],
   ],
   (want, directive) => answers(editCall(MODULE, WRONG, `${directive}\n${WRONG}`), want),
+);
+
+cases(
+  'a TypeScript directive that TypeScript does not read',
+  [
+    ['@ts-nocheck below code', `${WRONG}\n// @ts-nocheck`],
+    ['@ts-nocheck in a block comment', `/* @ts-nocheck */\n${WRONG}`],
+    [
+      '@ts-ignore on the first line of a block comment',
+      `/* @ts-ignore\n   typed later */\n${WRONG}`,
+    ],
+  ],
+  (content) => answers(editCall(MODULE, WRONG, content), SILENT),
 );
 
 cases(
@@ -164,9 +204,10 @@ cases(
     ['prettier-ignore, no reason', STOP, '// prettier-ignore'],
     [
       'a reason after it, which stops Prettier reading the directive',
-      STOP,
+      REMIND,
       `// prettier-ignore ${REASON}`,
     ],
+    ['in a doc comment, which Prettier does not read', REMIND, '/** prettier-ignore */'],
     [
       'the reason on the lines above',
       REMIND,
@@ -194,6 +235,22 @@ cases(
     ['istanbul ignore next, no reason', STOP, '/* istanbul ignore next */'],
     ['istanbul ignore else with a reason', SILENT, `/* istanbul ignore else -- ${REASON} */`],
     ['c8 ignore next, no reason', STOP, '/* c8 ignore next */'],
+    ['v8 ignore next with a reason but no --', STOP, `/* v8 ignore next ${REASON} */`],
+    ['node:coverage ignore next, no reason', STOP, '/* node:coverage ignore next */'],
+    ['node:coverage ignore start, no reason', STOP, '/* node:coverage ignore start */'],
+    ['node:coverage ignore file, no reason', STOP, '/* node:coverage ignore file */'],
+    [
+      'v8 ignore start after other words, which Vitest still reads',
+      STOP,
+      '// The branch below runs only in production: v8 ignore start',
+    ],
+    ['v8 ignore start after @preserve', STOP, '/* @preserve v8 ignore start */'],
+    [
+      'v8 ignore start in a string, which Vitest still reads',
+      STOP,
+      "const hint = 'v8 ignore start';",
+    ],
+    ['v8 ignore end, which Vitest does not read', REMIND, '/* v8 ignore end */'],
   ],
   (want, hint) =>
     answers(editCall(MODULE, 'if (ready) start();', `${hint}\nif (ready) start();`), want),
@@ -257,6 +314,122 @@ cases(
 );
 
 cases(
+  'a skip judged against the file before the edit',
+  [
+    [
+      'a second bare prettier-ignore, the first with its reason above',
+      STOP,
+      `// ${REASON}\n// prettier-ignore\nconst m = [1, 0];\n`,
+      `// ${REASON}\n// prettier-ignore\nconst m = [1, 0];\n// prettier-ignore\nconst n = [0, 1];\n`,
+    ],
+    [
+      'a second bare eslint-disable-next-line, the first with its reason above',
+      STOP,
+      `// ${REASON}\n// eslint-disable-next-line no-console\n${LOG}\n`,
+      `// ${REASON}\n// eslint-disable-next-line no-console\n${LOG}\n// eslint-disable-next-line no-console\nconsole.log('done');\n`,
+    ],
+    [
+      'a second bare @ts-expect-error, the first with its reason above',
+      STOP,
+      `// ${REASON}\n// @ts-expect-error\n${WRONG}\n`,
+      `// ${REASON}\n// @ts-expect-error\n${WRONG}\n// @ts-expect-error\nexport const other: number = 'four';\n`,
+    ],
+    [
+      'a second @ts-ignore',
+      STOP,
+      `// @ts-ignore\n${WRONG}\n`,
+      `// @ts-ignore\n${WRONG}\n// @ts-ignore\nexport const other: number = 'four';\n`,
+    ],
+    [
+      'code changed on the line of an old bare eslint-disable-line',
+      SILENT,
+      'console.log(1); // eslint-disable-line no-console\n',
+      'console.log(2); // eslint-disable-line no-console\n',
+    ],
+    [
+      "an old directive's rule moved to another plugin, its reason older than the form",
+      SILENT,
+      '// eslint-disable-next-line local/no-raw-fetch -- the client predates it\nfetch(url);\n',
+      '// eslint-disable-next-line react-service/no-raw-fetch -- the client predates it\nfetch(url);\n',
+    ],
+    [
+      'the reason taken from an old directive',
+      STOP,
+      `// eslint-disable-next-line no-console -- ${REASON}\n${LOG}\n`,
+      `// eslint-disable-next-line no-console\n${LOG}\n`,
+    ],
+    [
+      'a rule added to an old directive, and its reason taken away',
+      STOP,
+      `// eslint-disable-next-line no-console -- ${REASON}\n${LOG}\n`,
+      `// eslint-disable-next-line no-console, no-alert\n${LOG}\n`,
+    ],
+    [
+      'a rule added to an old directive that keeps its reason',
+      SILENT,
+      `// eslint-disable-next-line no-console -- ${REASON}\n${LOG}\n`,
+      `// eslint-disable-next-line no-console, no-alert -- ${REASON}\n${LOG}\n`,
+    ],
+    [
+      'a rule taken from an old bare directive',
+      SILENT,
+      `// eslint-disable-next-line no-console, no-alert\n${LOG}\n`,
+      `// eslint-disable-next-line no-console\n${LOG}\n`,
+    ],
+  ],
+  (want, before, after) => answers(writeCall(MODULE, after, before), want),
+);
+
+cases(
+  'a skipped test judged against the file before the edit',
+  [
+    [
+      'an old bare it.skip with a new title',
+      REMIND,
+      "it.skip('adds an order', () => {});",
+      "it.skip('adds one order', () => {});",
+    ],
+    [
+      'an old bare it.skip made it.concurrent.skip',
+      SILENT,
+      "it.skip('adds an order', () => {});",
+      "it.concurrent.skip('adds an order', () => {});",
+    ],
+    [
+      'an old bare it.skip made it.skipIf',
+      STOP,
+      "it.skip('adds an order', () => {});",
+      "it.skipIf(isCi)('adds an order', () => {});",
+    ],
+    [
+      'a second bare it.only',
+      STOP,
+      "it.only('adds an order', () => {});",
+      "it.only('adds an order', () => {});\nit.only('totals the orders', () => {});",
+    ],
+  ],
+  (want, before, after) =>
+    answers(writeCall(TEST_FILE, `${IMPORTS}${after}\n`, `${IMPORTS}${before}\n`), want),
+);
+
+cases(
+  'a skip in a file that does not parse after the edit',
+  [
+    [
+      'a bare skip in a function whose closing brace comes in the next edit',
+      STOP,
+      '// eslint-disable-next-line no-console',
+    ],
+    ['a skip with its reason there', SILENT, `// eslint-disable-next-line no-console -- ${REASON}`],
+  ],
+  (want, directive) => {
+    const before = 'export const ready = true;\n';
+    const after = `${before}export function report() {\n  ${directive}\n  ${LOG}\n`;
+    answers(writeCall(MODULE, after, before), want);
+  },
+);
+
+cases(
   'a directive in JSX',
   [
     [
@@ -300,7 +473,20 @@ cases(
 
 cases(
   'what a stop says in JSX',
-  [['prettier-ignore', '{/* prettier-ignore */}', 'In JSX, a comment line is `{/* <reason> */}`']],
+  [
+    ['prettier-ignore', '{/* prettier-ignore */}', 'In JSX, a comment line is `{/* <reason> */}`'],
+    [
+      'the form of prettier-ignore',
+      '{/* prettier-ignore */}',
+      '{/* <reason> */} on the comment lines above; {/* prettier-ignore */} must stand alone',
+    ],
+    [
+      'the form of an ESLint directive',
+      '{/* eslint-disable-next-line react/no-danger */}',
+      '{/* eslint-disable-next-line <rule> -- <reason> */}',
+    ],
+    ['the form of a coverage hint', '{/* v8 ignore next */}', '{/* v8 ignore next -- <reason> */}'],
+  ],
   (directive, words) => {
     const markup = `<main>\n      ${directive}\n      <p />\n    </main>`;
     const text = says(editCall(APP, component('<main />'), component(markup)));
@@ -317,15 +503,57 @@ cases(
       '// eslint-disable-next-line no-console',
       '// eslint-disable-next-line <rule> -- <reason>',
     ],
+    [
+      'eslint-disable in a block comment',
+      '/* eslint-disable no-console */',
+      '/* eslint-disable <rule> -- <reason> */',
+    ],
     ['@ts-ignore', '// @ts-ignore', '// @ts-expect-error <reason>'],
+    ['@ts-ignore in a block comment', '/* @ts-ignore */', '/* @ts-expect-error <reason> */'],
     ['prettier-ignore', '// prettier-ignore', '// prettier-ignore must stand alone'],
-    ['a coverage hint', '/* v8 ignore next 3 */', '/* v8 ignore next 3 -- <reason> */'],
+    [
+      'a coverage hint, whose count Vitest does not read',
+      '/* v8 ignore next 3 */',
+      '/* v8 ignore next -- <reason> */',
+    ],
+    ['a coverage hint with c8', '/* c8 ignore next 3 */', '/* c8 ignore next -- <reason> */'],
+    ['a coverage hint in a line comment', '// v8 ignore next', '// v8 ignore next -- <reason>'],
+    [
+      'a coverage range, which Vitest ends at stop',
+      '/* v8 ignore start */',
+      '/* v8 ignore start -- <reason> */, and /* v8 ignore stop */ after the code',
+    ],
+    [
+      'a duplication marker',
+      '// jscpd:ignore-start',
+      '// jscpd:ignore-start <reason>, and // jscpd:ignore-end after the copy',
+    ],
   ],
   (directive, form) => {
     const text = says(writeCall(MODULE, `${directive}\n${LOG}\n`));
     assert.ok(text.includes(`\`${directive}\``), text);
     assert.ok(text.includes(form), text);
     assert.ok(text.includes('Tried <alternative>, but <why it was discarded>'), text);
+  },
+);
+
+cases(
+  'the line a stop lists',
+  [
+    [
+      '@ts-ignore on the second line of a block comment',
+      `/* typed later\n   @ts-ignore */\n${WRONG}\n`,
+      '- `@ts-ignore */`',
+    ],
+    [
+      'eslint-disable on the second line of a block comment',
+      `/*\n  eslint-disable no-console\n*/\n${LOG}\n`,
+      '- `eslint-disable no-console`',
+    ],
+  ],
+  (content, listed) => {
+    const text = says(writeCall(MODULE, content));
+    assert.ok(text.includes(listed), text);
   },
 );
 

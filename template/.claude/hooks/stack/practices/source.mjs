@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-import { eslintDirective } from './directives.mjs';
+import { COVERAGE_RANGE, coverageHint, eslintDirective, prettierIgnores } from './directives.mjs';
 
 const require = createRequire(import.meta.url);
 export const CHECKOUT = new URL('../../../..', import.meta.url);
@@ -35,24 +35,34 @@ const SCRIPT_KINDS = {
   jsonc: 'JSON',
 };
 
-// The comments that tell a tool other than ESLint something, rather than a reader.
+// The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
+// rather than a reader.
 const MARKER =
-  /^(@ts-|prettier-ignore|(v8|c8|istanbul)\s+ignore\b|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
+  /^(@ts-|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
 const QUOTED = /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/g;
 
-// A comment: its text as written, its words without its marks, its first and last line, and
-// whether it stands alone on its lines.
-function comment(text, body, start, end, alone) {
-  return { text, body, start, end, alone };
+// A comment: its text as written, its words without its marks, its first and last line, whether
+// it stands alone on its lines, whether braces alone hold it, as JSX holds a comment, and, in a
+// script, where its text starts in the file.
+function comment(text, body, start, end, alone, inJsx = false, pos = undefined) {
+  return { text, body, start, end, alone, inJsx, pos };
 }
 
 // The syntax tree and comments of a script, or of JSON as tsconfig.json holds it, with comments;
 // null when the file does not parse.
 export function parse(rel, lines) {
+  const source = read(rel, lines);
+  return source.parses ? source : null;
+}
+
+// The same for a file that does not parse, whose tree TypeScript still builds: one that misses a
+// closing brace keeps every comment, while conflict markers or an open template string hide
+// comments after them.
+export function read(rel, lines) {
   ts ??= typescript();
   const kind = ts.ScriptKind[SCRIPT_KINDS[rel.split('.').pop()]];
   const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true, kind);
-  return file.parseDiagnostics.length > 0 ? null : { file, comments: commentsOf(file) };
+  return { file, comments: commentsOf(file), parses: file.parseDiagnostics.length === 0 };
 }
 
 // This checkout's, else the one NODE_PATH names, else this checkout's after the install that its
@@ -114,18 +124,21 @@ function trailingCommentsCanFollow(token) {
   return true;
 }
 
-// A comment stands alone when nothing else is on its lines but, as in JSX, braces around it.
+// A comment stands alone when it starts its line, or when braces alone hold it, as JSX holds one.
 function commentAt(file, pos, end) {
   const text = file.text.slice(pos, end);
   const start = file.getLineAndCharacterOfPosition(pos).line;
   const before = file.text.slice(file.getLineStarts()[start], pos).trim();
   const after = file.text.slice(end, file.getLineEndOfPosition(end)).trim();
+  const inJsx = before === '{' && after === '}';
   return comment(
     text,
     text.startsWith('//') ? text.slice(2).trim() : blockBody(text),
     start,
     file.getLineAndCharacterOfPosition(end).line,
-    before === '' || (before === '{' && after === '}'),
+    before === '' || inJsx,
+    inJsx,
+    pos,
   );
 }
 
@@ -156,7 +169,13 @@ function hashComment(line) {
 // A comment a tool reads. Of the files whose comments start with `#`, gitleaks alone reads one.
 export function isDirective(found) {
   if (found.text.startsWith('#')) return found.text.includes('gitleaks:allow');
-  return eslintDirective(found) !== null || MARKER.test(found.body);
+  return (
+    eslintDirective(found) !== null ||
+    prettierIgnores(found) ||
+    coverageHint(found) !== null ||
+    COVERAGE_RANGE.test(found.text) ||
+    MARKER.test(found.body)
+  );
 }
 
 export function isPlain(found) {
