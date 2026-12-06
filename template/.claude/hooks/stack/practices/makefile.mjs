@@ -1,10 +1,8 @@
 // From the react-service template: change the template, not this copy.
-import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { chosen } from './settings.mjs';
-import { CHECKOUT } from './source.mjs';
+import { linesOnDisk } from './source.mjs';
 
 const MAKEFILE = /(^|\/)Makefile$/;
 const INCLUDE = /^(-?include|sinclude)\s+/;
@@ -67,7 +65,7 @@ function read(root, rel, lines) {
 
 function readFile(make, file, via) {
   const edited = file === make.rel;
-  const lines = edited ? make.lines : onDisk(file);
+  const lines = edited ? make.lines : linesOnDisk(file);
   if (lines === null || make.reading.includes(file)) return;
   make.readsEdited ||= edited;
   const origins = lines.map((_, at) => (edited ? { own: true, line: at } : via));
@@ -76,14 +74,6 @@ function readFile(make, file, via) {
   walk(make, blocks(logicalLines(lines, origins)));
   make.rule = null;
   make.reading.pop();
-}
-
-function onDisk(rel) {
-  try {
-    return readFileSync(fileURLToPath(new URL(rel, CHECKOUT)), 'utf8').split('\n');
-  } catch {
-    return null;
-  }
 }
 
 // A line that ends in a backslash goes on in the next.

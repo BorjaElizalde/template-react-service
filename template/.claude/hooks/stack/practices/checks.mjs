@@ -3,6 +3,7 @@ import * as comments from './comments.mjs';
 import * as config from './config.mjs';
 import * as eslintSettings from './eslint-settings.mjs';
 import * as gate from './gate.mjs';
+import * as preCommit from './pre-commit.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { at, configOf, items } from './settings.mjs';
 import { hashComments, parse } from './source.mjs';
@@ -40,7 +41,7 @@ export function* findings(edit) {
   if (!HASH_COMMENTED.test(edit.rel)) return;
   const found = hashComments(edit.new);
   if (PRE_COMMIT.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, found, config.preCommitLoosenings(edit));
+    yield* config.stopUnwritten(edit, found, hashComments(edit.old), preCommit.loosenings(edit));
   } else if (MAKE_FILE.test(edit.rel)) {
     yield* config.stopUnwritten(edit, found, hashComments(edit.old), gate.loosenings(edit));
   } else if (IGNORE_FILE.test(edit.rel)) {

@@ -1671,6 +1671,403 @@ cases(
   (want, rel, old, fresh) => answers(writeCall(rel, fresh, old), want),
 );
 
+const BASE_HOOKS = templateFile('pre-commit.base.yaml');
+const TYPECHECK_ENTRY = 'entry: make --silent typecheck';
+const OWN_FILES = `${TEMPLATE_HOOKS}${OWN_HOOK}        files: ^src/\n`;
+const GENERATED_COMMENT = `# The client is generated. ${TRIED}`;
+const OWN_EXCLUDED = `${TEMPLATE_HOOKS}      ${GENERATED_COMMENT}\n${OWN_HOOK}        exclude: ^src/generated/\n`;
+const PRETTIER_EXCLUDE = BASE_HOOKS.slice(
+  BASE_HOOKS.indexOf('        # The harness'),
+  BASE_HOOKS.indexOf('      - id: typecheck'),
+);
+const UNIT_TESTS = `${TEMPLATE_HOOKS}      - id: unit\n        entry: npx vitest run --passWithNoTests\n        language: system\n`;
+const META_FIRST = `repos:\n  - repo: meta\n    hooks:\n      - id: check-hooks-apply\n      - id: check-useless-excludes\n  - repo: local\n    hooks:\n${OWN_HOOK}        files: ^src/\n`;
+const FAIL_HOOK = `${TEMPLATE_HOOKS}      - id: no-env\n        name: no env files\n        entry: Do not commit .env files\n        language: fail\n        files: \\.env$\n`;
+
+cases(
+  "the template's commit hooks, read as pre-commit runs them",
+  [
+    ['a hook that runs true', STOP, TYPECHECK_ENTRY, 'entry: "true"'],
+    [
+      'a hook that runs true, with the reason above',
+      REMIND,
+      `        ${TYPECHECK_ENTRY}`,
+      `        # typecheck: ${REASON}\n        entry: "true"`,
+    ],
+    ['the file types narrowed', STOP, 'types_or: [ts, tsx]', 'types_or: [python]'],
+    [
+      'the file types narrowed, with the reason above',
+      REMIND,
+      '        types_or: [ts, tsx]',
+      `        # typecheck: ${REASON}\n        types_or: [python]`,
+    ],
+    [
+      'a hook moved to the push',
+      STOP,
+      '        pass_filenames: false\n      - id: dead-code',
+      '        pass_filenames: false\n        stages: [pre-push]\n      - id: dead-code',
+    ],
+    [
+      'a hook moved to the push, with the reason above',
+      REMIND,
+      '        pass_filenames: false\n      - id: dead-code',
+      `        pass_filenames: false\n        # typecheck: ${REASON}\n        stages: [pre-push]\n      - id: dead-code`,
+    ],
+    ['the warning limit dropped from ESLint', STOP, '--fix --max-warnings 0 ', '--fix '],
+    [
+      'the warning limit dropped from ESLint, with the reason above',
+      REMIND,
+      '        entry: node_modules/.bin/eslint --fix --max-warnings 0 ',
+      `        # max-warnings: ${REASON}\n        entry: node_modules/.bin/eslint --fix `,
+    ],
+    [
+      'a make whose failure a shell lets pass',
+      STOP,
+      TYPECHECK_ENTRY,
+      "entry: bash -c 'make --silent typecheck || true'",
+    ],
+    ['a flag that changes nothing', SILENT, '--no-warn-ignored', '--no-warn-ignored --cache'],
+    ['a hook renamed', SILENT, '- id: typecheck', '- id: types'],
+    ['a hook with a filter flag and an exclude renamed', SILENT, '- id: prettier', '- id: format'],
+    ['an exclude removed', SILENT, PRETTIER_EXCLUDE, ''],
+    ...["exclude: ''", 'exclude: "^"', 'exclude: (?:)', 'files: ^$', 'files: $^'].map((filter) => [
+      `${filter}, which leaves the hook no file`,
+      STOP,
+      TYPECHECK_ENTRY,
+      `${TYPECHECK_ENTRY}\n        ${filter}`,
+    ]),
+    ...['((x{1000}){1000}){1000}', 'x{0,10000000}'].map((regex) => [
+      `an exclude whose regex spells too long a path, ${regex}`,
+      STOP,
+      TYPECHECK_ENTRY,
+      `${TYPECHECK_ENTRY}\n        exclude: ${regex}`,
+    ]),
+    [
+      'an exclude whose regex nests 5000 groups',
+      STOP,
+      TYPECHECK_ENTRY,
+      `${TYPECHECK_ENTRY}\n        exclude: ${'('.repeat(5000)}x${')'.repeat(5000)}`,
+    ],
+    [
+      'a hook whose script nests 3000 groups, whose failure a shell lets pass',
+      STOP,
+      TYPECHECK_ENTRY,
+      `entry: bash -c '${'('.repeat(3000)}make --silent typecheck || true${')'.repeat(3000)}'`,
+    ],
+    ...[
+      "bash -c 'gitleaks git --staged || true'",
+      'gitleaks git --staged --exit-code 0',
+      '"true"',
+    ].map((entry) => [
+      `a hook of another repo given the entry ${entry}`,
+      STOP,
+      '      - id: gitleaks',
+      `      - id: gitleaks\n        entry: ${entry}`,
+    ]),
+  ],
+  (want, old, fresh) => answers(editCall('pre-commit.base.yaml', old, fresh, BASE_HOOKS), want),
+);
+
+cases(
+  "a project's commit hooks, read as pre-commit runs them",
+  [
+    ["the project's hook renamed", SILENT, OWN_FILES, '- id: own', '- id: own-checks'],
+    ["the project's hook widened", SILENT, OWN_FILES, 'files: ^src/', 'files: ^(src|tests)/'],
+    [
+      "the project's hook narrowed",
+      STOP,
+      OWN_FILES.replace('^src/', '^(src|tests)/'),
+      'files: ^(src|tests)/',
+      'files: ^src/',
+    ],
+    [
+      "the project's hook whose failure a shell lets pass",
+      STOP,
+      OWN_FILES,
+      'entry: node scripts/own.mjs',
+      "entry: bash -c 'node scripts/own.mjs || true'",
+    ],
+    [
+      "a reason the edit writes above the hook's id, for an exclude it adds in the hook",
+      REMIND,
+      OWN_FILES,
+      `      - id: own\n        entry: node scripts/own.mjs\n        language: system\n        files: ^src/\n`,
+      `      ${GENERATED_COMMENT}\n      - id: own\n        entry: node scripts/own.mjs\n        language: system\n        files: ^src/\n        exclude: ^src/generated/\n`,
+    ],
+    [
+      "an old reason above the hook's id, for an exclude the edit widens",
+      STOP,
+      OWN_EXCLUDED,
+      'exclude: ^src/generated/',
+      'exclude: ^src/',
+    ],
+    [
+      'a new hook at the manual stage',
+      SILENT,
+      TEMPLATE_HOOKS,
+      'files\n',
+      `files\n${OWN_HOOK}        stages: [manual]\n`,
+    ],
+    [
+      'a new hook that excludes a folder',
+      STOP,
+      TEMPLATE_HOOKS,
+      'files\n',
+      `files\n${OWN_HOOK}        exclude: ^src/generated/\n`,
+    ],
+    [
+      'a new hook whose failure a shell lets pass',
+      STOP,
+      TEMPLATE_HOOKS,
+      'files\n',
+      "files\n      - id: own\n        entry: bash -c 'node scripts/own.mjs || true'\n",
+    ],
+    ...[
+      "env bash -c 'make lint || true'",
+      "/usr/bin/env bash -c 'npx eslint . || true'",
+      "bash -euo pipefail -c 'make lint || true'",
+      "zsh -c 'make lint || true'",
+    ].map((entry) => [
+      `a new hook whose failure a shell lets pass, run as ${entry}`,
+      STOP,
+      TEMPLATE_HOOKS,
+      'files\n',
+      `files\n      - id: lint\n        entry: ${entry}\n        language: system\n`,
+    ]),
+    [
+      'the hooks pre-commit run skips, set before it',
+      STOP,
+      TEMPLATE_HOOKS,
+      'entry: uvx',
+      'entry: env SKIP=eslint,typecheck,dead-code uvx',
+    ],
+    [
+      "the project's hook with an exclude renamed",
+      SILENT,
+      OWN_EXCLUDED,
+      '- id: own',
+      '- id: own-checks',
+    ],
+    [
+      "the project's hook with a loose switch renamed",
+      SILENT,
+      UNIT_TESTS,
+      '- id: unit',
+      '- id: unit-tests',
+    ],
+    [
+      "the project's exclude removed",
+      SILENT,
+      OWN_EXCLUDED,
+      '        exclude: ^src/generated/\n',
+      '',
+    ],
+    [
+      'a top-level exclude removed',
+      SILENT,
+      `exclude: ^vendor/\n${OWN_FILES}`,
+      'exclude: ^vendor/\n',
+      '',
+    ],
+    [
+      "a top-level exclude: '', which leaves the hooks no file",
+      STOP,
+      OWN_FILES,
+      'repos:',
+      "exclude: ''\nrepos:",
+    ],
+    [
+      'a top-level files: ^$, which leaves the hooks no file',
+      STOP,
+      OWN_FILES,
+      'repos:',
+      'files: ^$\nrepos:',
+    ],
+    [
+      "the project's hook renamed below a meta repo",
+      SILENT,
+      META_FIRST,
+      '- id: own',
+      '- id: own-checks',
+    ],
+    [
+      "the project's hook widened below a meta repo",
+      SILENT,
+      META_FIRST,
+      'files: ^src/',
+      'files: ^(src|tests)/',
+    ],
+    [
+      "the project's hook that runs true below a meta repo",
+      STOP,
+      META_FIRST,
+      'entry: node scripts/own.mjs',
+      'entry: "true"',
+    ],
+    [
+      'an empty stages list for a hook that ran at the commit',
+      SILENT,
+      `${OWN_FILES}        stages: [pre-commit]\n`,
+      'stages: [pre-commit]',
+      'stages: []',
+    ],
+    [
+      'an empty stages list added',
+      SILENT,
+      OWN_FILES,
+      'files: ^src/',
+      'files: ^src/\n        stages: []',
+    ],
+    [
+      'a hook with an empty stages list moved to the manual stage',
+      STOP,
+      `${OWN_FILES}        stages: []\n`,
+      'stages: []',
+      'stages: [manual]',
+    ],
+    [
+      'the message of a hook that fails on its files reworded',
+      SILENT,
+      FAIL_HOOK,
+      'entry: Do not commit .env files',
+      'entry: Never commit a .env file',
+    ],
+    [
+      'a hook that fails on its files narrowed',
+      STOP,
+      FAIL_HOOK,
+      'files: \\.env$',
+      'files: ^config/\\.env$',
+    ],
+  ],
+  (want, file, old, fresh) => answers(editCall('.pre-commit-config.yaml', old, fresh, file), want),
+);
+
+const WEB_HOOK = (entry) =>
+  `      - id: web\n        entry: ${entry}\n        language: system\n        files: ^web/\n`;
+
+cases(
+  'a commit hook whose command the reader does not read, judged by its other values',
+  ['make -C web lint', "bash -c 'set -e; npx eslint web'"].flatMap((entry) => [
+    [
+      `${entry}, an exclude added`,
+      STOP,
+      entry,
+      'files: ^web/\n',
+      'files: ^web/\n        exclude: ^web/src/\n',
+    ],
+    [
+      `${entry}, moved to the manual stage`,
+      STOP,
+      entry,
+      'files: ^web/\n',
+      'files: ^web/\n        stages: [manual]\n',
+    ],
+    [`${entry}, narrowed`, STOP, entry, 'files: ^web/', 'files: ^web/nothing/'],
+    [`${entry}, removed`, STOP, entry, WEB_HOOK(entry), ''],
+    [`${entry}, widened`, SILENT, entry, 'files: ^web/', 'files: ^(web|app)/'],
+  ]),
+  (want, entry, old, fresh) =>
+    answers(
+      editCall('.pre-commit-config.yaml', old, fresh, TEMPLATE_HOOKS + WEB_HOOK(entry)),
+      want,
+    ),
+);
+
+const ANCHORED = `x-generated: &generated ^src/generated/\n${OWN_FILES}`;
+const OTHER_HOOK =
+  '      - id: other\n        entry: node scripts/other.mjs\n        language: system\n';
+
+cases(
+  'a commit hook shape the reader does not read, judged by line',
+  [
+    [
+      'an exclude given through an alias, for an old hook',
+      STOP,
+      OWN_FILES,
+      `${ANCHORED}        exclude: *generated\n`,
+    ],
+    [
+      'files given through an alias, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `x-code: &code ^src/\n${OWN_FILES}${OTHER_HOOK}        files: *code\n`,
+    ],
+    [
+      'a block scalar entry whose failure a shell lets pass, for an old hook',
+      STOP,
+      OWN_FILES,
+      OWN_FILES.replace(
+        'entry: node scripts/own.mjs',
+        "entry: >-\n          bash -c 'node scripts/own.mjs || true'",
+      ),
+    ],
+    [
+      'a block scalar entry, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}      - id: other\n        entry: >-\n          node scripts/other.mjs\n        language: system\n`,
+    ],
+    [
+      'a flow map hook whose failure a shell lets pass',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}      - {id: other, entry: "bash -c 'node scripts/other.mjs || true'", language: system}\n`,
+    ],
+    [
+      'a flow map hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}      - {id: other, entry: node scripts/other.mjs, language: system}\n`,
+    ],
+    [
+      'a second document with a top-level exclude',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}---\nexclude: ^src/generated/\n`,
+    ],
+    [
+      'a second document with a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}---\nrepos:\n  - repo: local\n    hooks:\n${OTHER_HOOK}`,
+    ],
+    [
+      'a regex in verbose form, excluding for an old hook',
+      STOP,
+      OWN_FILES,
+      `${OWN_FILES}        exclude: (?x)^src/generated/\n`,
+    ],
+    [
+      'a regex in verbose form, for a new hook',
+      SILENT,
+      OWN_FILES,
+      `${OWN_FILES}${OTHER_HOOK}        files: (?x)^src/\n`,
+    ],
+  ],
+  (want, old, fresh) => answers(writeCall('.pre-commit-config.yaml', fresh, old), want),
+);
+
+const HOOKED_TARGET =
+  'typecheck:\n\t$(BIN)/tsc --noEmit\n\nlint:\n\t$(BIN)/eslint --max-warnings 0 .\n\ngate: lint\n';
+
+cases(
+  'a Makefile target that only a commit hook runs',
+  [
+    ['a - before its recipe', STOP, '\t$(BIN)/tsc', '\t-$(BIN)/tsc'],
+    [
+      'a - before its recipe, with the reason above',
+      REMIND,
+      '\t$(BIN)/tsc',
+      `\t# tsc: ${REASON}\n\t-$(BIN)/tsc`,
+    ],
+    ['a looser flag on its recipe', STOP, '--noEmit', '--noEmit --skipLibCheck'],
+    ['its recipe replaced', STOP, '\t$(BIN)/tsc --noEmit', '\t@echo "tsc skipped"'],
+    ['a flag that changes nothing on its recipe', SILENT, '--noEmit', '--noEmit --pretty'],
+  ],
+  (want, old, fresh) => answers(editCall('Makefile', old, fresh, HOOKED_TARGET), want),
+);
+
 cases(
   '.prettierignore',
   [
