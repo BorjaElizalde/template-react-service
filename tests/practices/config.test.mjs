@@ -1221,6 +1221,23 @@ cases(
       '--max-warnings 0 .',
       '--max-warnings 0 . || { echo "fix the lint"; exit 1; }',
     ],
+    ...[
+      '|| echo "lint failed"',
+      '|| { echo "fix the lint"; }',
+      "|| printf 'failed\\n'",
+      '|| touch lint.failed',
+    ].map((handler) => [
+      `a checker followed by ${handler}, which passes`,
+      STOP,
+      '--max-warnings 0 .',
+      `--max-warnings 0 . ${handler}`,
+    ]),
+    [
+      'ESLint told to read no config',
+      STOP,
+      '--max-warnings 0 .',
+      '--no-config-lookup --max-warnings 0 .',
+    ],
     [
       'a test run that passes with no tests',
       STOP,
@@ -1289,6 +1306,13 @@ cases(
     ],
     ['a comment removed', SILENT, COMMENTED, '# prettier formats the docs too\n', ''],
     [
+      'a variable no check reads, set after the include',
+      SILENT,
+      MAKEFILE,
+      'include react.mk\n',
+      'include react.mk\n\nPORT := 5173\n',
+    ],
+    [
       'the help text of the gate, reworded',
       REMIND,
       HELPED,
@@ -1323,13 +1347,34 @@ cases(
       'include react.mk\n\nlint-check:\n\t@echo "lint skipped"\n',
     ],
     [
+      'a target after the include that replaces the template recipe, with the reason above',
+      REMIND,
+      'include react.mk\n',
+      'include react.mk\n',
+      `include react.mk\n\n# lint: ${REASON}\nlint-check:\n\t@echo "lint skipped"\n`,
+    ],
+    [
       'a recipe that names the checker it no longer runs',
       STOP,
       MAKEFILE,
       '\t$(BIN)/eslint --max-warnings 0 .',
       '\t@echo "eslint skipped"',
     ],
+    [
+      'a recipe that names the checker it no longer runs, with the reason above',
+      REMIND,
+      MAKEFILE,
+      '\t$(BIN)/eslint --max-warnings 0 .',
+      `\t# lint: ${REASON}\n\t@echo "eslint skipped"`,
+    ],
     ['a higher warning limit', STOP, MAKEFILE, '--max-warnings 0', '--max-warnings 9999'],
+    [
+      'a higher warning limit, with the reason above',
+      REMIND,
+      MAKEFILE,
+      '\t$(BIN)/eslint --max-warnings 0',
+      `\t# lint: ${REASON}\n\t$(BIN)/eslint --max-warnings 9999`,
+    ],
     ['the warning limit removed', STOP, MAKEFILE, '--max-warnings 0 ', ''],
     ...VITEST_FLAGS.map((flag) => [
       `${flag} on the Vitest recipe`,
@@ -1352,6 +1397,20 @@ cases(
       'include react.mk\n',
       '\n',
       '\nlint-check:\n\t$(BIN)/eslint --max-warnings 0 .\n\t$(BIN)/prettier --write .\n',
+    ],
+    [
+      'a folder added after the include to the files the checks leave out',
+      STOP,
+      'include react.mk\n',
+      'include react.mk\n',
+      'include react.mk\n\nTEMPLATE_FILES += src/generated\n',
+    ],
+    [
+      'the kinds of code narrowed after the include',
+      STOP,
+      'include react.mk\n',
+      'include react.mk\n',
+      "include react.mk\n\nCODE := '*.ts'\n",
     ],
   ],
   (want, file, old, fresh) => answers(editCall('Makefile', old, fresh, file), want),
@@ -1384,6 +1443,43 @@ cases(
     ]),
     ['--coverage dropped from the test recipe', STOP, TEST_RUN, '\t$(BIN)/vitest run'],
     [
+      'ESLint followed by || echo',
+      STOP,
+      '\t$(BIN)/eslint --max-warnings 0 .',
+      '\t$(BIN)/eslint --max-warnings 0 . || echo "lint failed"',
+    ],
+    [
+      'the exit 1 dropped from the handler of jscpd',
+      STOP,
+      '"(.claude/rules/)."; exit 1; }',
+      '"(.claude/rules/)."; }',
+    ],
+    [
+      'jscpd told to skip a copy within one folder',
+      STOP,
+      '@$(BIN)/jscpd $(CODE_FILES)',
+      '@$(BIN)/jscpd --skip-local $(CODE_FILES)',
+    ],
+    [
+      'the kinds of code narrowed',
+      STOP,
+      "CODE := '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs'",
+      "CODE := '*.ts'",
+    ],
+    [
+      'a kind of code added, which the check does not tell from a narrowing',
+      STOP,
+      "'*.cjs'\n",
+      "'*.cjs' '*.mts'\n",
+    ],
+    [
+      'a folder added to the template files the checks leave out',
+      STOP,
+      'TEMPLATE_FILES := eslint.base.js',
+      'TEMPLATE_FILES := src/legacy eslint.base.js',
+    ],
+    ['the files held, changed', STOP, "':!.claude'", "':!.claude' ':!src/legacy'"],
+    [
       'a - before a recipe, with the reason above',
       REMIND,
       '\t$(BIN)/tsc --noEmit',
@@ -1410,6 +1506,13 @@ cases(
     ["the project's placement recipe, with a -", STOP, PLACEMENT, '\tnode', '\t-node'],
     ["the project's placement recipe, with || true", STOP, PLACEMENT, '.mjs\n', '.mjs || true\n'],
     ['a make of a leg, with a -', STOP, MADE, '\t$(MAKE)', '\t-$(MAKE)'],
+    [
+      'a make of a leg, followed by || echo',
+      STOP,
+      MADE,
+      '\t$(MAKE) lint-check',
+      '\t$(MAKE) lint-check || echo "lint failed"',
+    ],
     [
       'a reason the edit writes above the target, for a - it adds to the recipe',
       REMIND,
@@ -1457,6 +1560,60 @@ cases(
     ],
   ],
   (want, old, fresh) => answers(editCall('Makefile', old, fresh, MAKEFILE), want),
+);
+
+const IF_LEG =
+  'include react.mk\n\ne2e:\n\tif [ -d e2e ]; then $(BIN)/vitest run --project e2e; fi\n\n' +
+  'gate: e2e\n';
+const SUB_MAKE_LEG = 'include react.mk\n\napi-gate:\n\t$(MAKE) -C api gate\n\ngate: api-gate\n';
+const DEFINED_LEG =
+  'include react.mk\n\ndefine E2E\n$(BIN)/vitest run --project e2e\nendef\n\n' +
+  'e2e:\n\t$(E2E)\n\ngate: e2e\n';
+const PATTERN_LEG =
+  'include react.mk\n\n%.check:\n\t$(BIN)/vitest run --project $*\n\ngate: e2e.check\n';
+const STATIC_PATTERN_LEG =
+  'include react.mk\n\ne2e smoke: %:\n\t$(BIN)/vitest run --project $@\n\ngate: e2e\n';
+const DOUBLE_COLON_LEG =
+  'include react.mk\n\ne2e::\n\t$(BIN)/vitest run --project e2e\n\ngate: e2e\n';
+
+cases(
+  'a leg of the gate whose recipe the reader does not read',
+  [
+    ['a shell if, dropped from the gate', STOP, IF_LEG, 'gate: e2e', 'gate:'],
+    ['a pattern rule, dropped from the gate', STOP, PATTERN_LEG, 'gate: e2e.check', 'gate:'],
+    [
+      'a static pattern rule, dropped from the gate',
+      STOP,
+      STATIC_PATTERN_LEG,
+      'gate: e2e',
+      'gate:',
+    ],
+    ['a double-colon rule, dropped from the gate', STOP, DOUBLE_COLON_LEG, 'gate: e2e', 'gate:'],
+    [
+      'a pattern rule, kept while a target is added',
+      SILENT,
+      PATTERN_LEG,
+      '\ngate: e2e.check',
+      '\ndev:\n\t$(BIN)/vite\n\ngate: e2e.check',
+    ],
+    [
+      'a make in another folder, dropped from the gate',
+      STOP,
+      SUB_MAKE_LEG,
+      'gate: api-gate',
+      'gate:',
+    ],
+    ['a define block, dropped from the gate', STOP, DEFINED_LEG, 'gate: e2e', 'gate:'],
+    [
+      'a shell if, kept while a target is added',
+      SILENT,
+      IF_LEG,
+      '\ngate: e2e',
+      '\ndev:\n\t$(BIN)/vite\n\ngate: e2e',
+    ],
+    ['a shell if, reworded', SILENT, IF_LEG, '--project e2e', '--project e2e --reporter dot'],
+  ],
+  (want, file, old, fresh) => answers(editCall('Makefile', old, fresh, file), want),
 );
 
 const TEMPLATE_HOOKS =

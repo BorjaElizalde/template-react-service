@@ -8,7 +8,7 @@ import { CHECKOUT } from './source.mjs';
 
 const MAKEFILE = /(^|\/)Makefile$/;
 const INCLUDE = /^(-?include|sinclude)\s+/;
-const DEFINE = /^((override|export|private)\s+)*define\b/;
+const DEFINE = /^((override|export|private)\s+)*define\b\s*([^\s:+?!=]*)/;
 const ENDEF = /^endef\b/;
 const IF = /^(ifeq|ifneq|ifdef|ifndef)\b/;
 const ELSE = /^else\b/;
@@ -16,6 +16,10 @@ const ENDIF = /^endif\b/;
 const ASSIGNMENT = /^((?:(?:override|export|private)\s+)*)([^\s:#=]+)\s*(:{1,3}=|[?+!]?=)\s*/;
 const EXPORT = /^(export|unexport)(\s+[^=]*)?$/;
 const AUTOMATIC = /^[@<^*?+|%][DF]?$/;
+const VARIABLE = /^[^\s$:,(){}]+$/;
+// The variable that $(call …) or a substitution reference such as $(FILES:%=':!%') names.
+const CALLED = /^(call\s+)([^\s$:,(){}]+)/;
+const SUBSTITUTED = /^()([^\s$:,(){}]+)(?=:)/;
 // How make runs a recipe, which the reader does not follow: these lines are judged by line.
 const SHELL_SETTINGS = /^(SHELL|\.SHELLFLAGS|MAKEFLAGS)$/;
 const ONE_SHELL = '.ONESHELL';
@@ -25,7 +29,8 @@ const IGNORE = '.IGNORE';
 // each rule with its recipe lines as written. Each character keeps where it comes from: its line
 // in the edited file, or the line of the edited file that includes the file it comes from. A
 // .mk file is read through the Makefile that includes it, as the project runs it. unread holds
-// the lines of the edited file the reader cannot place.
+// the lines of the edited file the reader cannot place, and unreadRules the rules it does not
+// follow, from any file, with the targets they make.
 export function makeOf(rel, lines) {
   if (MAKEFILE.test(rel)) return read(rel, rel, lines);
   for (const root of rootsOf(rel)) {
@@ -51,6 +56,7 @@ function read(root, rel, lines) {
     targets: new Map(),
     ignored: [],
     unread: new Set(),
+    unreadRules: [],
     readsEdited: false,
     reading: [],
     rule: null,
@@ -96,7 +102,8 @@ function logicalLines(lines, origins) {
 }
 
 // The lines in the order make reads them, with each condition as its branches. A define block
-// is not read, nor is an else or an endif with no condition open.
+// is not read, and the variable it sets holds a value the check cannot read; nor is an else or an
+// endif with no condition open.
 function blocks(logicals) {
   const top = { branches: [[]] };
   const open = [top];
@@ -108,11 +115,11 @@ function blocks(logicals) {
       defined.parts.push(...parts);
       defined.depth += Number(DEFINE.test(directive)) - Number(ENDEF.test(directive));
       if (defined.depth === 0) {
-        items().push({ unread: defined.parts });
+        items().push({ unread: defined.parts, defines: defined.name });
         defined = null;
       }
     } else if (DEFINE.test(directive)) {
-      defined = { parts: [...parts], depth: 1 };
+      defined = { parts: [...parts], depth: 1, name: DEFINE.exec(directive)[3] };
     } else if (IF.test(directive)) {
       const condition = { branches: [[]] };
       items().push(condition);
@@ -128,7 +135,7 @@ function blocks(logicals) {
       items().push({ parts });
     }
   }
-  if (defined) items().push({ unread: defined.parts });
+  if (defined) items().push({ unread: defined.parts, defines: defined.name });
   while (open.length > 1) close(open.pop());
   return top.branches[0];
 }
@@ -143,6 +150,7 @@ function walk(make, items) {
     if (item.branches) walk(make, chosen(item.branches));
     else if (item.unread) unread(make, item.unread);
     else readLine(make, item.parts);
+    if (item.defines) make.variables.set(item.defines, { unknown: true });
   }
 }
 
@@ -188,7 +196,7 @@ function assign(make, line, parts) {
   const value = cut(line, whole.length);
   if (SHELL_SETTINGS.test(name)) unread(make, parts);
   const old = make.variables.get(name);
-  if (operator === '?=' && old) return;
+  if ((operator === '?=' && old) || (operator === '+=' && old?.unknown)) return;
   if (operator === '!=') {
     const origin = parts[0].origin;
     make.variables.set(name, {
@@ -209,7 +217,7 @@ function assign(make, line, parts) {
 
 // Targets and prerequisites are expanded where make reads them. A rule this reader does not
 // follow, such as a pattern rule, a static pattern rule, a double-colon rule or a target's own
-// variable, is judged by line, with its recipe.
+// variable, is judged by line, with its recipe, and kept with the targets it makes.
 function rule(make, full, parts) {
   const semicolon = outside(full.text, ';');
   const hash = outside(full.text, '#');
@@ -226,6 +234,8 @@ function rule(make, full, parts) {
   make.rule = { recipe: [], lines: ownLines(parts), unread: !followed };
   if (!followed) {
     unread(make, parts);
+    const origins = parts.map(({ origin }) => origin);
+    make.unreadRules.push({ targets, text: head.text.trim(), origins });
     return;
   }
   const prerequisites = words(expand(make, rest))
@@ -239,6 +249,20 @@ function rule(make, full, parts) {
     make.targets.set(name, target);
   }
   if (inline) make.rule.recipe.push({ text: cut(full, semicolon + 1), parts });
+}
+
+// The rules this reader does not follow that make a target: by its name, or by a pattern whose %
+// stands for at least one character of it.
+export function unreadRulesOf(make, name) {
+  return make.unreadRules.filter(({ targets }) =>
+    targets.some((target) => {
+      const [start, end] = target.split(/%(.*)/s);
+      if (end === undefined) return target === name;
+      return (
+        name.length > start.length + end.length && name.startsWith(start) && name.endsWith(end)
+      );
+    }),
+  );
 }
 
 function ownLines(parts) {
@@ -267,8 +291,8 @@ function recipeText(parts) {
 }
 
 // A text with each variable reference replaced by its value, as make expands it. A function
-// call, such as $(shell …) or $(wildcard …), is not run: it stays as written, a value the check
-// cannot read.
+// call, such as $(shell …) or $(wildcard …), is not run: it stays one word the check cannot read,
+// written with each variable it names expanded, so that the word changes when one of them does.
 export function expand(make, written, expanding = new Set()) {
   const pieces = [];
   let from = 0;
@@ -294,11 +318,33 @@ export function expand(make, written, expanding = new Set()) {
 function reference(make, written, expanding) {
   const name = written.text.length === 2 ? written.text[1] : written.text.slice(2, -1);
   if (name === 'MAKE') return spanOf('make', written.from[0]);
-  if (!/^[^\s$:,(){}]+$/.test(name) || AUTOMATIC.test(name) || expanding.has(name)) return written;
+  if (AUTOMATIC.test(name)) return written;
+  if (VARIABLE.test(name)) return variableValue(make, name, written, expanding);
+  return unrun(make, written, expanding);
+}
+
+function variableValue(make, name, written, expanding) {
   const variable = make.variables.get(name);
+  if (variable?.unknown || expanding.has(name)) return written;
   if (!variable) return spanOf('', written.from[0]);
   if (variable.simple) return variable.value;
   return expand(make, variable.value, new Set([...expanding, name]));
+}
+
+// A function call or a substitution reference, with the variable that call or the reference
+// names written as its value, and each variable in its arguments expanded.
+function unrun(make, written, expanding) {
+  const inside = cut(written, 2, written.text.length - 1);
+  const found = CALLED.exec(inside.text) ?? SUBSTITUTED.exec(inside.text);
+  const [before, name] = found ? [found[1], found[2]] : ['', ''];
+  const after = before.length + name.length;
+  const named = cut(inside, before.length, after);
+  return joined([
+    cut(written, 0, 2 + before.length),
+    name ? variableValue(make, name, named, expanding) : named,
+    expand(make, cut(inside, after), expanding),
+    cut(written, written.text.length - 1),
+  ]);
 }
 
 // The bracket that closes the one at open, or -1.

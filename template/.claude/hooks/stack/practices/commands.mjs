@@ -35,8 +35,6 @@ const STATUS = new Map([
   [':', 0],
   ['false', 1],
 ]);
-// A line with more commands than this that may fail or not is judged by line.
-const MOST_UNSURE = 8;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 // The options of a make the recipe runs that keep its Makefile and its targets.
 const MAKE_OPTIONS =
@@ -112,6 +110,7 @@ const ESLINT = {
     ['max-warnings', ceiling(Infinity)],
     ...each(skipList, 'ignore-pattern'),
     ...each(nameList, 'suppress-rule'),
+    ...each(checkSwitch, 'config-lookup'),
     ...each(looseSwitch, 'pass-on-no-patterns suppress-all'),
     ...each(filter, 'rule config suppressions-location'),
   ]),
@@ -190,6 +189,7 @@ const JSCPD = {
     t: 'threshold',
     z: 'max-size',
     p: 'pattern',
+    skipLocal: 'skip-local',
   },
   values: new Set(
     names(`min-tokens min-lines max-lines max-gap-lines min-nodes semantic-scope semantic-provider
@@ -204,6 +204,7 @@ const JSCPD = {
     ['exit-code', exitCodeFlag],
     ['min-lines', least(JSCPD_LEAST.minLines)],
     ['min-tokens', least(JSCPD_LEAST.minTokens)],
+    ...each(looseSwitch, 'skip-local'),
     ...each(skipList, 'ignore'),
     ...each(nameList, 'ignore-pattern'),
     ...each(readList, 'format'),
@@ -231,13 +232,7 @@ export function commandsOf(text, heldOf) {
   const tree = parsed(text);
   if (tree === null) return null;
   const commands = [...simpleCommands(tree)];
-  const unsure = commands.filter(
-    (command) => !STATUS.has(programOf(command)) && programOf(command) !== 'exit',
-  );
-  if (unsure.length > MOST_UNSURE) return null;
-  const read = commands.map((command) =>
-    readCommand(command, decides(tree, command, unsure), heldOf),
-  );
+  const read = commands.map((command) => readCommand(command, decides(tree, command), heldOf));
   return read.includes(null) ? null : read.filter(Boolean);
 }
 
@@ -413,17 +408,10 @@ function typed(value) {
   return typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
 }
 
-// Whether a command's failure fails the line: whether, for some outcome of each other command
-// that may fail or not, the line fails when the command fails and passes when it passes. true,
-// false and exit end as they always do.
-function decides(tree, command, unsure) {
-  const others = unsure.filter((each) => each !== command);
-  for (let outcome = 0; outcome < 2 ** others.length; outcome += 1) {
-    const failing = new Set(others.filter((_, at) => Math.floor(outcome / 2 ** at) % 2 === 1));
-    const failed = listStatus(tree, new Set([...failing, command])).code !== 0;
-    if (failed && listStatus(tree, failing).code === 0) return true;
-  }
-  return false;
+// Whether a command's failure fails the line, with every other command succeeding: the line fails
+// when the command fails and passes when it passes. true, false and exit end as they always do.
+function decides(tree, command) {
+  return listStatus(tree, new Set([command])).code !== 0 && listStatus(tree, new Set()).code === 0;
 }
 
 // The status a list ends with. A command run in the background ends with 0 for the list; exit

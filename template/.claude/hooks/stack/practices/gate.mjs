@@ -7,7 +7,7 @@ import {
   loosening,
   makefileLoosenings,
 } from './config.mjs';
-import { expand, makeOf } from './makefile.mjs';
+import { expand, makeOf, unreadRulesOf } from './makefile.mjs';
 import { short } from './practice.mjs';
 import { branchReadings, held } from './settings.mjs';
 import { checkSwitch } from './tool-settings.mjs';
@@ -45,13 +45,16 @@ function invoke(make, goals, via, reading) {
   const done = new Set();
   const visit = (name, path) => {
     const target = make.targets.get(name);
-    if (done.has(name) || !target) return;
+    if (done.has(name)) return;
     done.add(name);
+    const at = { target: name, path: [...path, name] };
+    for (const { text, origins } of unreadRulesOf(make, name)) {
+      reading.runs.push(unreadRun(text, origins, at));
+    }
+    if (!target) return;
     for (const prerequisite of target.prerequisites) visit(prerequisite, [...path, name]);
     const rule = target.rules.findLast((each) => each.recipe.length > 0);
-    for (const line of rule?.recipe ?? []) {
-      runLine(make, line, { ...via, path: [...path, name], target: name, rule }, reading);
-    }
+    for (const line of rule?.recipe ?? []) runLine(make, line, { ...via, ...at, rule }, reading);
   };
   for (const goal of goals) visit(goal, via.path);
 }
@@ -71,6 +74,8 @@ function runLine(make, line, at, reading) {
   const commands = commandsOf(expanded.text.slice(prefix.length), heldOf);
   if (commands === null) {
     for (const { origin } of line.parts) if (origin.own) reading.unread.add(origin.line);
+    const origins = line.parts.map((part) => part.origin);
+    reading.runs.push(unreadRun(expanded.text.slice(prefix.length), origins, at));
     return;
   }
   const ignored = make.ignored.find(
@@ -113,6 +118,12 @@ function runOf(command, at, heldOf) {
   };
 }
 
+// A rule or a recipe line the readers do not read, from any file, kept as its text: what it
+// writes is judged by line, and the gate no longer reaching it is a check taken away.
+function unreadRun(text, origins, at) {
+  return { target: at.target, path: at.path, key: text, unread: true, held: heldBy(text, origins) };
+}
+
 // A value with the lines of the edited file that write it, or else those that bring it from
 // another file.
 function heldBy(value, origins) {
@@ -144,7 +155,7 @@ function* looserRuns(edit, before, after) {
   const pairs = paired(before.runs, after.runs);
   for (const run of after.runs) {
     if (run.settings) yield* looserSettings(edit, run, pairs.get(run));
-    else yield* looserText(edit, run);
+    else if (!run.unread) yield* looserText(edit, run);
   }
 }
 
@@ -180,13 +191,14 @@ function written(edit, found, run) {
 // A run before the edit with no pair after it is a check taken away when no run after the edit,
 // in any reading, holds it, so that a check moved into one branch of a condition is held. It is
 // named by the first line the edit added to a rule on the gate's way to it, else by a line the
-// edit removed.
+// edit removed. An unread line the edit removes is judged by line.
 function* lostRuns(edit, before, after, readings) {
   const kept = new Set(paired(before.runs, after.runs).values());
   for (const run of before.runs) {
     if (
       kept.has(run) ||
-      readings.some(({ runs }) => runs.some((other) => holds(edit, other, run)))
+      readings.some(({ runs }) => runs.some((other) => holds(edit, other, run))) ||
+      (run.unread && removedBy(edit, run))
     ) {
       continue;
     }
@@ -196,6 +208,11 @@ function* lostRuns(edit, before, after, readings) {
     const found = changedSetting(edit, addedTo(edit, ...rules), earlier, run.key, holder);
     yield { ...found, text: `\`${short(run.key)}\` no longer runs in make gate: ${found.text}` };
   }
+}
+
+function removedBy(edit, run) {
+  const removed = new Set(edit.removed.map((line) => line.trim()));
+  return run.held.own && run.held.lines.some((at) => removed.has(edit.old[at].trim()));
 }
 
 // The same command, or a run of the same tool that is no looser, wherever its values come from.
