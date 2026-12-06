@@ -430,6 +430,7 @@ const VITEST_WITH_DEFAULTS =
   "  test: {\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
   "    exclude: [...configDefaults.exclude, 'e2e/**'],\n  },\n});\n";
 const TEST_OPEN = 'test: {\n';
+const RETRIED = VITEST.replace(TEST_OPEN, `${TEST_OPEN}    retry: 2,\n`);
 
 cases(
   'a Vitest setting',
@@ -465,6 +466,22 @@ cases(
       `${TEST_OPEN}    tags: [{ name: 'db', description: 'Needs the database.' }],\n`,
     ],
     ['a failed test run again', STOP, VITEST, TEST_OPEN, `${TEST_OPEN}    retry: 2,\n`],
+    [
+      'a failed test run again, as an object',
+      STOP,
+      VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}    retry: { count: 2 },\n`,
+    ],
+    ['a retry count raised, as an object', STOP, RETRIED, 'retry: 2', 'retry: { count: 5 }'],
+    ['a retry count lowered, as an object', SILENT, RETRIED, 'retry: 2', 'retry: { count: 1 }'],
+    [
+      'a tag whose tests run again',
+      STOP,
+      VITEST,
+      TEST_OPEN,
+      `${TEST_OPEN}    tags: [{ name: 'flaky', retry: { count: 2 } }],\n`,
+    ],
     ['only tests allowed', STOP, VITEST, TEST_OPEN, `${TEST_OPEN}    allowOnly: true,\n`],
     [
       'a class method left out of coverage',
@@ -537,6 +554,14 @@ cases(
       UNIT,
       `${UNIT}          environment: 'jsdom',\n`,
     ],
+    ['in a project that is renamed', SILENT, VITEST_PROJECTS, UNIT, "name: 'unit-tests',\n"],
+    [
+      'in a project given a name',
+      SILENT,
+      VITEST_PROJECTS.replace(`          ${UNIT}`, ''),
+      'test: {\n          include',
+      `test: {\n          ${UNIT}          include`,
+    ],
   ],
   (want, file, old, fresh) => answers(editCall('vitest.config.ts', old, fresh, file), want),
 );
@@ -547,6 +572,12 @@ cases(
   'what a tsconfig reads',
   [
     ['the same folders as globs', SILENT, INCLUDED, '"include": ["src/**/*", "tests/**/*"]'],
+    [
+      'the same folders as globs that start with ./',
+      SILENT,
+      INCLUDED,
+      '"include": ["./src/**/*", "./tests/**/*"]',
+    ],
     ['a folder dropped', STOP, INCLUDED, '"include": ["src"]'],
     [
       'type checking skipped',
@@ -585,6 +616,186 @@ cases(
   ],
   (want, old, fresh) =>
     answers(editCall('tsconfig.json', old, fresh, fileFor('tsconfig.json')), want),
+);
+
+const AS_DEFAULT = `${BASE_IMPORT}const config = [...base];\n\nexport { config as default };\n`;
+const KNIP_AS_DEFAULT =
+  "import base from './knip.base.js';\n\nconst config = { ...base };\n\n" +
+  'export { config as default };\n';
+const DEFAULT_FUNCTION =
+  "export default function config() {\n  return { test: { include: ['tests/**/*.test.ts'] } };\n}\n";
+const SERVE_OR_BUILD =
+  "import { defineConfig } from 'vite';\n\nexport default defineConfig(({ command }) => {\n" +
+  "  if (command === 'serve') {\n" +
+  "    return { test: { include: ['tests/**/*.test.{ts,tsx}'] } };\n  } else {\n" +
+  '    return { build: { sourcemap: true } };\n  }\n});\n';
+const SHARED_FILES = `import { files } from 'shared-eslint';\n\n${BASE_IMPORT}export default [...base];\n`;
+const AWAITED =
+  "export default await Promise.resolve({ test: { include: ['tests/**/*.test.ts'] } });\n";
+const PUSHED = `${BASE_IMPORT}const config = [...base];\n\nexport default config;\n`;
+const pushed = (entry) =>
+  PUSHED.replace('export default', `config.push(${entry});\n\nexport default`);
+const ASSIGNED =
+  "import { defineConfig } from 'vitest/config';\n\nconst config = defineConfig({});\n\n" +
+  "config.test = { include: ['tests/**/*.test.ts'] };\n\nexport default config;\n";
+const NO_CONSOLE = "{ rules: { 'no-console': 'off' } }";
+const NO_TESTS = 'test: { passWithNoTests: true,';
+
+cases(
+  'a config in a shape the check reads in parts',
+  [
+    [
+      'exported as `{ config as default }`, an ESLint rule switched off',
+      STOP,
+      ESLINT,
+      AS_DEFAULT,
+      '[...base]',
+      `[...base, ${NO_CONSOLE}]`,
+    ],
+    [
+      'exported as `{ config as default }`, a knip path ignored',
+      STOP,
+      'knip.js',
+      KNIP_AS_DEFAULT,
+      '{ ...base }',
+      "{ ...base, ignore: [...base.ignore, 'src/**'] }",
+    ],
+    [
+      'a default-exported function, passing with no tests',
+      STOP,
+      'vitest.config.ts',
+      DEFAULT_FUNCTION,
+      'test: {',
+      NO_TESTS,
+    ],
+    [
+      'returned in an if, passing with no tests',
+      STOP,
+      'vite.config.ts',
+      SERVE_OR_BUILD,
+      'test: {',
+      NO_TESTS,
+    ],
+    [
+      'returned in an if, excluding a folder',
+      STOP,
+      'vite.config.ts',
+      SERVE_OR_BUILD,
+      'test: {',
+      "test: { exclude: ['tests/slow/**'],",
+    ],
+    [
+      'an entry whose files the check cannot read, a rule switched off',
+      STOP,
+      ESLINT,
+      SHARED_FILES,
+      '[...base]',
+      "[...base, { files: files.app, rules: { 'no-console': 'off' } }]",
+    ],
+    [
+      'an awaited config, passing with no tests',
+      STOP,
+      'vitest.config.ts',
+      AWAITED,
+      'test: {',
+      NO_TESTS,
+    ],
+    [
+      'an entry pushed after the config is written, a rule switched off',
+      STOP,
+      ESLINT,
+      PUSHED,
+      PUSHED,
+      pushed(NO_CONSOLE),
+    ],
+    [
+      'an entry pushed after the config is written, a rule added as error',
+      SILENT,
+      ESLINT,
+      PUSHED,
+      PUSHED,
+      pushed("{ rules: { 'no-alert': 'error' } }"),
+    ],
+    [
+      'an entry pushed after the config is written, an error taken away',
+      STOP,
+      ESLINT,
+      pushed("{ rules: { 'no-alert': 'error' } }"),
+      pushed("{ rules: { 'no-alert': 'error' } }"),
+      PUSHED,
+    ],
+    [
+      'test settings assigned after the config is written, passing with no tests',
+      STOP,
+      'vitest.config.ts',
+      ASSIGNED,
+      "'tests/**/*.test.ts'] }",
+      "'tests/**/*.test.ts'], passWithNoTests: true }",
+    ],
+  ],
+  (want, rel, file, old, fresh) => answers(editCall(rel, old, fresh, file), want),
+);
+
+const CI_BRANCHES =
+  "import { defineConfig } from 'vitest/config';\n\nconst ci = Boolean(process.env.CI);\n\n" +
+  'export default defineConfig({\n  test: ci\n' +
+  "    ? { include: ['tests/**/*.test.ts'], passWithNoTests: false }\n" +
+  "    : { include: ['tests/**/*.test.ts'], passWithNoTests: false },\n});\n";
+const STRICT_BRANCHES =
+  `${BASE_IMPORT}const strict = process.env.STRICT === '1';\n\nexport default [\n  ...base,\n` +
+  "  strict\n    ? { files: ['src/**'], rules: { 'no-console': 'error' } }\n" +
+  "    : { files: ['src/**'], rules: { 'no-console': 'error' } },\n];\n";
+
+cases(
+  'a branch of a condition',
+  [
+    [
+      'the first, passing with no tests',
+      STOP,
+      'vitest.config.ts',
+      CI_BRANCHES,
+      "? { include: ['tests/**/*.test.ts'], passWithNoTests: false }",
+      "? { include: ['tests/**/*.test.ts'], passWithNoTests: true }",
+    ],
+    [
+      'the second, passing with no tests',
+      STOP,
+      'vitest.config.ts',
+      CI_BRANCHES,
+      ": { include: ['tests/**/*.test.ts'], passWithNoTests: false }",
+      ": { include: ['tests/**/*.test.ts'], passWithNoTests: true }",
+    ],
+    [
+      'the first, with an ESLint rule switched off',
+      STOP,
+      ESLINT,
+      STRICT_BRANCHES,
+      "? { files: ['src/**'], rules: { 'no-console': 'error' } }",
+      "? { files: ['src/**'], rules: { 'no-console': 'off' } }",
+    ],
+    [
+      'the first, with an ESLint rule added as error',
+      SILENT,
+      ESLINT,
+      STRICT_BRANCHES,
+      "? { files: ['src/**'], rules: { 'no-console': 'error' } }",
+      "? { files: ['src/**'], rules: { 'no-console': 'error', 'no-alert': 'error' } }",
+    ],
+  ],
+  (want, rel, file, old, fresh) => answers(editCall(rel, old, fresh, file), want),
+);
+
+const GLOBAL_IGNORES =
+  "import { defineConfig, globalIgnores } from 'eslint/config';\n\n" +
+  `${BASE_IMPORT}export default defineConfig([globalIgnores(['dist']), ...base]);\n`;
+
+cases(
+  'ESLint global ignores set by globalIgnores',
+  [
+    ['a path added', STOP, "globalIgnores(['dist'])", "globalIgnores(['dist', 'src/legacy'])"],
+    ['a path taken away', SILENT, "globalIgnores(['dist'])", 'globalIgnores([])'],
+  ],
+  (want, old, fresh) => answers(editCall(ESLINT, old, fresh, GLOBAL_IGNORES), want),
 );
 
 const MAKEFILE =
@@ -710,6 +921,50 @@ cases(
     ['a comment alone', REMIND, '# The files Prettier leaves as written.\n'],
   ],
   (want, content) => answers(writeCall('.prettierignore', content), want),
+);
+
+const DEAD_CODE = `${MAKEFILE}\ndead-code: $(INSTALLED)\n\t-$(BIN)/knip # knip: ${REASON}\n`;
+const DEAD_CODE_ABOVE = `${MAKEFILE}\ndead-code: $(INSTALLED)\n\t# knip: ${REASON}\n\t-$(BIN)/knip\n`;
+const GENERATED = `# The client is generated. ${TRIED}\nsrc/generated/\n`;
+const GENERATED_HOOK = `${TEMPLATE_HOOKS}        # The client is generated. ${TRIED}\n        exclude: ^src/generated/\n`;
+
+cases(
+  'a reasoned line of a Makefile, a commit hook or an ignore file, changed',
+  [
+    [
+      'a recipe line with its reason after it',
+      SILENT,
+      'Makefile',
+      DEAD_CODE,
+      '\t-$(BIN)/knip #',
+      '\t-$(BIN)/knip --cache #',
+    ],
+    [
+      'a recipe line with its reason above',
+      SILENT,
+      'Makefile',
+      DEAD_CODE_ABOVE,
+      '\t-$(BIN)/knip\n',
+      '\t-$(BIN)/knip --cache\n',
+    ],
+    [
+      'an ignored path restated',
+      SILENT,
+      '.prettierignore',
+      GENERATED,
+      'src/generated/\n',
+      'src/generated/**\n',
+    ],
+    [
+      'a hook filter quoted',
+      SILENT,
+      '.pre-commit-config.yaml',
+      GENERATED_HOOK,
+      'exclude: ^src/generated/',
+      "exclude: '^src/generated/'",
+    ],
+  ],
+  (want, rel, file, old, fresh) => answers(editCall(rel, old, fresh, file), want),
 );
 
 cases(

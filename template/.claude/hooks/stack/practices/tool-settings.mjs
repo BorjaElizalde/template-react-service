@@ -1,16 +1,18 @@
 // From the react-service template: change the template, not this copy.
 import { posix } from 'node:path';
 
-import { addedTo, changedSetting } from './config.mjs';
+import { TS_CHECK, TS_LOOSE, addedTo, changedSetting, unreadLoosenings } from './config.mjs';
 import { covers, uncovered } from './paths.mjs';
 import {
   at,
+  branchReadings,
   canonical,
   configAt,
   configOf,
   held,
   isObject,
   items,
+  readLines,
   tsconfigOf,
 } from './settings.mjs';
 
@@ -27,11 +29,6 @@ const KNIP_CONFIGS = [
   'knip.config.ts',
   'knip.config.js',
 ];
-// The tsconfig options that hold a check while true, and those that let more pass while true.
-const TS_CHECK =
-  /^(strict\w*|no(Implicit|Unused|Fallthrough|Unchecked|PropertyAccess)\w+|exactOptionalPropertyTypes|useUnknownInCatchVariables|alwaysStrict|isolatedModules|forceConsistentCasingInFileNames|verbatimModuleSyntax|erasableSyntaxOnly)$/;
-const TS_LOOSE =
-  /^(allowUnreachableCode|allowUnusedLabels|suppress\w+|skipLibCheck|skipDefaultLibCheck|noStrictGenericChecks|noCheck)$/;
 // The options `strict` sets, when they are not set apart.
 const STRICT_FAMILY = [
   'alwaysStrict',
@@ -110,23 +107,40 @@ const checkSwitch = scalar((was, is) =>
 );
 const looseSwitch = scalar((was, is) => is === true && was !== true);
 const threshold = scalar((was, is) => typeof was === 'number' && !(is >= was));
-const count = scalar(
-  (was, is) => typeof is === 'number' && is > (typeof was === 'number' ? was : 0),
-);
+const count = scalar((was, is) => retries(is) > (retries(was) ?? 0));
 const level = scalar((was, is) => LEVELS.get(is) < (LEVELS.get(was) ?? 2));
 // A test filter, which any new value narrows.
 const filter = scalar(
   (was, is) => is !== undefined && canonical(held(is)) !== canonical(held(was)),
 );
 
+// Vitest's retry: a count, or an object whose count is 0 when it has none.
+function retries(value) {
+  if (typeof value === 'number') return value;
+  if (!isObject(value)) return undefined;
+  return typeof value.count?.value === 'number' ? value.count.value : 0;
+}
+
 // What a tsconfig, a knip config or a Vitest config can switch off. An edit loosens it when
 // it writes a looser value or takes away a check it held, in the file or in its base. A file
-// that held no config, such as a new one, held no setting, not the tool's defaults.
+// that held no config, such as a new one, held no setting, not the tool's defaults. Each branch
+// of the config is judged on its own, and a line the reader did not read by its setting's name.
 export function* loosenings(edit, fresh, old) {
   const tool = toolFor(edit.rel);
-  const earlier = tool.before?.(edit.rel) ?? (old && tool.config(edit.rel, old.file));
+  const reads = [
+    () => old && tool.config(edit.rel, old.file),
+    () => tool.config(edit.rel, fresh.file) ?? held({}),
+  ];
+  if (tool.before) reads.push(() => tool.before(edit.rel));
+  const [edited, after, outside] = branchReadings(reads);
+  const before = outside?.[0] ? outside : edited;
+  for (const [index, config] of after.entries()) yield* judged(edit, tool, before[index], config);
+  yield* unreadLoosenings(edit, fresh, old, { before: readLines(edited), after: readLines(after) });
+}
+
+function* judged(edit, tool, earlier, config) {
   const before = settingsBy(earlier ? tool.settings(earlier) : []);
-  const after = settingsBy(tool.settings(tool.config(edit.rel, fresh.file) ?? held({})));
+  const after = settingsBy(tool.settings(config, earlier));
   for (const name of new Set([...before.keys(), ...after.keys()])) {
     const { kind } = after.get(name) ?? before.get(name);
     yield* kind(edit, name, before.get(name)?.setting, after.get(name)?.setting);
@@ -201,17 +215,22 @@ function knipBefore(rel) {
   return null;
 }
 
-// The test settings of vitest.config.* or vite.config.*, at the root and in each project.
-function* vitestSettings(config) {
+// The test settings of vitest.config.* or vite.config.*, at the root and in each project. A
+// project is compared with the project of `earlier` that has its name, else its place.
+function* vitestSettings(config, earlier) {
   const test = at(config, 'test');
   yield* testSettings('', test);
+  const names = items(at(earlier, 'test', 'projects')).map(projectName);
   for (const [index, project] of items(at(test, 'projects')).entries()) {
-    const name = at(project, 'test', 'name')?.value;
-    yield* testSettings(
-      `projects.${typeof name === 'string' ? name : index}.`,
-      at(project, 'test'),
-    );
+    const name = projectName(project);
+    const place = name === undefined ? -1 : names.indexOf(name);
+    yield* testSettings(`projects.${place < 0 ? index : place}.`, at(project, 'test'));
   }
+}
+
+function projectName(project) {
+  const name = at(project, 'test', 'name')?.value;
+  return typeof name === 'string' ? name : undefined;
 }
 
 function* testSettings(prefix, test) {

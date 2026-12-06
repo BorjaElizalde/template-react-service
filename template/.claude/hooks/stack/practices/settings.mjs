@@ -54,6 +54,41 @@ export function canonical(setting) {
   return JSON.stringify(value);
 }
 
+// The branch a reading takes, and the most branches of any condition or function read so far.
+let branch = 0;
+let widest = 1;
+
+// Each reading of the configs `reads` return: the k-th reading takes the k-th branch of each
+// condition and the k-th return of each function, or its last, so that each branch is judged as
+// its own value. All take the same branch in a reading, so a branch before and after the edit
+// pair up.
+export function branchReadings(reads) {
+  const found = reads.map(() => []);
+  widest = 1;
+  for (branch = 0; branch < widest; branch += 1) {
+    reads.forEach((read, index) => found[index].push(read()));
+  }
+  branch = 0;
+  return found;
+}
+
+function chosen(branches) {
+  widest = Math.max(widest, branches.length);
+  return branches[Math.min(branch, branches.length - 1)];
+}
+
+// The lines of the edited file that the values of these configs were read from.
+export function readLines(configs) {
+  const lines = new Set();
+  const visit = (setting) => {
+    if (Array.isArray(setting?.value)) setting.value.forEach(visit);
+    else if (isObject(setting?.value)) Object.values(setting.value).forEach(visit);
+    else if (setting) setting.lines.forEach((line) => lines.add(line));
+  };
+  configs.forEach(visit);
+  return lines;
+}
+
 // What the tool loads from a file: the default export of a script, or the root of a JSON file. A
 // call's value is its arguments put together, as defineConfig and mergeConfig do: in an ESLint
 // config they form a list of entries, and elsewhere objects merge and lists join. A file read
@@ -114,13 +149,24 @@ function rootOf(file) {
   return exported(file, 'default');
 }
 
+// The node a file exports under a name: an expression, a function, or the name of a const or
+// function in `export { config as default }`.
 function exported(file, name) {
   for (const statement of file.statements) {
     if (name === 'default' && ts.isExportAssignment(statement)) return statement.expression;
     if (name === 'default' && isModuleExports(statement)) return statement.expression.right;
-    if (ts.isVariableStatement(statement) && isExported(statement)) {
+    if (ts.isFunctionDeclaration(statement) && hasModifier(statement, 'ExportKeyword')) {
+      const as = hasModifier(statement, 'DefaultKeyword') ? 'default' : statement.name?.text;
+      if (as === name) return statement;
+    }
+    if (ts.isVariableStatement(statement) && hasModifier(statement, 'ExportKeyword')) {
       const found = statement.declarationList.declarations.find((each) => each.name.text === name);
       if (found) return found.initializer;
+    }
+    if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier) {
+      const elements = statement.exportClause?.elements ?? [];
+      const found = elements.find((each) => each.name.text === name);
+      if (found) return found.propertyName ?? found.name;
     }
   }
   return null;
@@ -134,8 +180,8 @@ function isModuleExports(statement) {
   );
 }
 
-function isExported(statement) {
-  return (statement.modifiers ?? []).some((each) => each.kind === ts.SyntaxKind.ExportKeyword);
+function hasModifier(statement, kind) {
+  return (statement.modifiers ?? []).some((each) => each.kind === ts.SyntaxKind[kind]);
 }
 
 // The names a file or a function body declares, and the scope it sits in.
@@ -167,7 +213,8 @@ function valueOf(scope, node) {
     ts.isParenthesizedExpression(node) ||
     ts.isAsExpression(node) ||
     ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node)
+    ts.isNonNullExpression(node) ||
+    ts.isAwaitExpression(node)
   ) {
     return valueOf(scope, node.expression);
   }
@@ -188,10 +235,8 @@ function valueOf(scope, node) {
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) {
     return returned(scope, node);
   }
-  if (ts.isConditionalExpression(node)) {
-    const branches = [node.whenTrue, node.whenFalse].map((each) => valueOf(scope, each));
-    return combined(scope, node, branches, false);
-  }
+  if (ts.isConditionalExpression(node))
+    return valueOf(scope, chosen([node.whenTrue, node.whenFalse]));
   return here(new Unknown(node.getText(scope.file)));
 }
 
@@ -271,17 +316,29 @@ function member(scope, node) {
   return held(new Unknown(name), lines, object.own);
 }
 
-// A call to a function the file writes is what it returns; any other call puts its arguments
-// together, as defineConfig and mergeConfig do.
+// A call to a function the file writes is what it returns, and ESLint's globalIgnores is an entry
+// of global ignores; any other call puts its arguments together, as defineConfig and mergeConfig
+// do.
 function called(scope, node) {
   if (ts.isIdentifier(node.expression)) {
     const callee = declared(scope, node.expression.text);
     if (callee && isFunction(callee.node)) {
       return following(callee.node, () => returned(callee.scope, callee.node));
     }
+    if (importedName(scope, node.expression.text) === 'globalIgnores' && node.arguments[0]) {
+      const ignores = valueOf(scope, node.arguments[0]);
+      return held({ ignores }, scope.own ? linesOf(scope.file, node) : [], scope.own);
+    }
   }
   const values = node.arguments.flatMap((each) => listed(scope, each));
   return combined(scope, node, values, scope.entries);
+}
+
+function importedName(scope, name) {
+  for (let found = scope; found; found = found.parent) {
+    if (found.imports.has(name)) return found.imports.get(name)[1];
+  }
+  return null;
 }
 
 // The declarations being read, so that one that refers to itself reads as unknown.
@@ -310,15 +367,25 @@ function isFunction(node) {
   );
 }
 
-// What a function returns: its expression body, or the return statements of its body.
+// What a function returns: its expression body, or a return of its body, which each reading takes
+// in turn.
 function returned(scope, node) {
   if (!node.body) return held(new Unknown('function'), [], scope.own);
   if (!ts.isBlock(node.body)) return valueOf(scope, node.body);
-  const inner = scopeOf(scope.file, scope.rel, node.body.statements, { ...scope, parent: scope });
-  const values = node.body.statements
-    .filter((statement) => ts.isReturnStatement(statement) && statement.expression)
-    .map((statement) => valueOf(inner, statement.expression));
-  return combined(scope, node, values, false);
+  const statements = [...statementsIn(node.body)];
+  const inner = scopeOf(scope.file, scope.rel, statements, { ...scope, parent: scope });
+  const returns = statements.filter((each) => ts.isReturnStatement(each) && each.expression);
+  if (returns.length === 0) return held(new Unknown('function'), [], scope.own);
+  return valueOf(inner, chosen(returns).expression);
+}
+
+// The statements of a block and of the blocks in it, outside the functions and classes in it.
+function* statementsIn(node) {
+  for (const child of node.getChildren()) {
+    if (ts.isFunctionLike(child) || ts.isClassLike(child)) continue;
+    if (ts.isStatement(child)) yield child;
+    yield* statementsIn(child);
+  }
 }
 
 // Values put together: in an ESLint config one list of entries; elsewhere objects merged and

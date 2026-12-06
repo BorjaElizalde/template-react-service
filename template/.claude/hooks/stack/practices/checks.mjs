@@ -31,13 +31,12 @@ export function* findings(edit) {
   }
   if (!HASH_COMMENTED.test(edit.rel)) return;
   const found = hashComments(edit.new);
-  const earlier = hashComments(edit.old);
   if (PRE_COMMIT.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, found, earlier, config.preCommitLoosenings(edit));
+    yield* config.stopUnreasoned(edit, found, config.preCommitLoosenings(edit));
   } else if (MAKEFILE.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, found, earlier, config.makefileLoosenings(edit));
+    yield* config.stopUnreasoned(edit, found, config.makefileLoosenings(edit));
   } else if (IGNORE_FILE.test(edit.rel)) {
-    yield* config.stopUnreasoned(edit, found, earlier, config.ignoreFileLoosenings(edit));
+    yield* config.stopUnreasoned(edit, found, config.ignoreFileLoosenings(edit));
   }
   yield* comments.inText(edit);
 }
@@ -51,7 +50,7 @@ function* scriptFindings(edit) {
   if (SCRIPT_CONFIG.test(edit.rel)) {
     const judged = ESLINT_CONFIG.test(edit.rel) ? eslintSettings : toolSettings;
     const found = judged.loosenings(edit, fresh, old);
-    yield* config.stopUnreasoned(edit, fresh.comments, old?.comments ?? [], found);
+    yield* config.stopUnwritten(edit, fresh.comments, old?.comments ?? [], found);
   }
   yield* comments.inSource(edit, fresh, old);
   yield* testing.check(edit, fresh, old);
@@ -62,6 +61,6 @@ function* tsconfigFindings(edit) {
   if (fresh === null) return;
   const old = parse(edit.rel, edit.old);
   const found = toolSettings.loosenings(edit, fresh, old);
-  yield* config.stopUnreasoned(edit, fresh.comments, old?.comments ?? [], found);
+  yield* config.stopUnwritten(edit, fresh.comments, old?.comments ?? [], found);
   yield* comments.inSource(edit, fresh, old);
 }

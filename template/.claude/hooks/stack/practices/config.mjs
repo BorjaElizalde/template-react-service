@@ -1,6 +1,6 @@
 // From the react-service template: change the template, not this copy.
 import { reasonForm, reasonSteps, short, stop } from './practice.mjs';
-import { commentOn, commentsAbove } from './source.mjs';
+import { commentOn, commentsAbove, lineOf, ts } from './source.mjs';
 
 // The flags that make a checker pass whatever it finds.
 const PASS_FLAGS = /--no-exit-code|--passWithNoTests|--exit-?code[ =]0/i;
@@ -12,10 +12,21 @@ const HOOK_RUN = /^\s*-\s*(id|repo):|pre-commit\s+run/i;
 const PASSES_ON_FAILURE = /^\t-|\|\|\s*true/;
 const RUNS_A_CHECK = new RegExp(`${CHECKER.source}|\\$\\(MAKE\\)|\\bmake\\b|pre-commit\\s+run`);
 
+// Lists that skip what they name: each item they gain switches a check off for it.
+const SKIP_LISTS = /^(ignores?|ignore[A-Z]\w*|exclude)$/;
+const LOOSE_SEVERITIES = new Set(['off', 'warn', 0, 1]);
+const ERROR_SEVERITIES = new Set(['error', 2]);
+// The tsconfig options that hold a check while true, and those that let more pass while true.
+export const TS_CHECK =
+  /^(strict\w*|no(Implicit|Unused|Fallthrough|Unchecked|PropertyAccess)\w+|exactOptionalPropertyTypes|useUnknownInCatchVariables|alwaysStrict|isolatedModules|forceConsistentCasingInFileNames|verbatimModuleSyntax|erasableSyntaxOnly)$/;
+export const TS_LOOSE =
+  /^(allowUnreachableCode|allowUnusedLabels|suppress\w+|skipLibCheck|skipDefaultLibCheck|noStrictGenericChecks|noCheck)$/;
+const LOOSE_SWITCHES = new Set(['passWithNoTests', 'allowOnly']);
 const WHERE_THE_REASON_GOES =
   "The reason goes in a comment on the entry's line, or on the comment lines directly above" +
   ' it; it starts with the rule name where there is one. For a removed entry, the edit adds the' +
-  ' reason as a comment where the entry was. Only a comment this edit writes counts.\n';
+  ' reason as a comment where the entry was.\n';
+const ONLY_WRITTEN = 'Only a comment this edit writes counts.\n';
 
 // A config entry that may switch a check off, which needs a reason. addedLines holds the lines
 // the edit adds to the entry, on or above one of which its reason goes; a removed entry has none.
@@ -41,23 +52,36 @@ export function changedSetting(edit, added, before, name) {
   return loosening(`removed \`${short(edit.old[at])}\``, []);
 }
 
-// earlier holds the file's comments before the edit.
-export function* stopUnreasoned(edit, comments, earlier, loosenings) {
-  const found = [...new Map([...loosenings].map((each) => [each.text, each])).values()];
-  if (found.length === 0) return;
+// A loosening in a Makefile, a commit hook or an ignore file, each of which is judged by line.
+export function* stopUnreasoned(edit, comments, loosenings) {
+  // No line of a removed entry is left, so its reason may be in any comment the edit adds.
+  const added = comments.filter((each) => edit.addedAt.has(each.start));
+  const unreasoned = [...loosenings].filter((found) => !reasoned(found, comments, added));
+  yield* stopFor(edit, unreasoned, '');
+}
+
+// A loosening in a config judged by value, whose reason counts only when the edit writes it, so
+// that an old reason beside an entry the edit widens does not pass it. earlier holds the file's
+// comments before the edit.
+export function* stopUnwritten(edit, comments, earlier, loosenings) {
+  const found = new Map([...loosenings].map((each) => [each.text, each])).values();
   const written = writtenBy(comments, earlier);
-  const unreasoned = found.filter((each) => !reasoned(each, written));
+  const unreasoned = [...found].filter((each) => !reasoned(each, written, written));
+  yield* stopFor(edit, unreasoned, ONLY_WRITTEN);
+}
+
+function* stopFor(edit, unreasoned, more) {
   if (unreasoned.length === 0) return;
   const stopped =
     'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit may' +
     ` switch off a check in ${edit.rel} without a reason in the required form.\n`;
   const steps = reasonSteps('switching the check off', 'the config change');
-  const entries = unreasoned.map((each) => `- ${each.text}`).join('\n');
-  yield stop(`${stopped}${steps}${WHERE_THE_REASON_GOES}${entries}`);
+  const entries = unreasoned.map((found) => `- ${found.text}`).join('\n');
+  yield stop(`${stopped}${steps}${WHERE_THE_REASON_GOES}${more}${entries}`);
 }
 
 // The comments the edit writes: those whose text the file holds more often after it than before,
-// so that an old reason beside a widened entry does not count, and a reason written again does.
+// so that a reason written again for a second entry counts.
 function writtenBy(comments, earlier) {
   const before = Map.groupBy(earlier, (each) => each.text);
   const after = Map.groupBy(comments, (each) => each.text);
@@ -66,13 +90,14 @@ function writtenBy(comments, earlier) {
   );
 }
 
-function reasoned(found, written) {
+// beside holds the comments a reason may be in on or above an entry, and anywhere those it may be
+// in for a removed entry.
+function reasoned(found, beside, anywhere) {
   if (found.addedLines.length === 0) {
-    // No line of a removed entry is left, so its reason may be in any comment the edit writes.
-    return reasonForm(written.map((each) => each.body).join('\n'));
+    return reasonForm(anywhere.map((each) => each.body).join('\n'));
   }
   return found.addedLines.some(
-    (at) => reasonForm(commentOn(written, at)) || reasonForm(commentsAbove(written, at)),
+    (at) => reasonForm(commentOn(beside, at)) || reasonForm(commentsAbove(beside, at)),
   );
 }
 
@@ -125,6 +150,113 @@ export function* ignoreFileLoosenings(edit) {
     const line = edit.new[at].trim();
     if (line && !line.startsWith('#')) yield loosening(`added \`${short(line)}\``, [at]);
   }
+}
+
+// A setting of a config written as JavaScript, TypeScript or JSON on a line the reader of
+// settings.mjs did not read, such as `config.push(…)` after the config: it is judged by its name,
+// so that a loosening in a shape the reader cannot follow still stops. read holds the lines the
+// reader read before and after the edit. old is null when the file did not parse before the edit.
+export function* unreadLoosenings(edit, fresh, old, read) {
+  const after = [...settingsIn(fresh.file, [])];
+  const before = old ? [...settingsIn(old.file, [])] : [];
+  for (const setting of after) {
+    if (!edit.addedAt.has(setting.at) || read.after.has(setting.at)) continue;
+    if (loosens(setting, before)) {
+      yield loosening(`added \`${short(edit.new[setting.at])}\``, [setting.at]);
+    }
+  }
+  for (const setting of before) {
+    if (read.before.has(setting.at)) continue;
+    if (keepsACheck(setting) && !after.some((other) => keeps(other, setting))) {
+      yield loosening(`removed \`${short(edit.old[setting.at])}\``, []);
+    }
+  }
+}
+
+// Each setting the file holds, with the names that lead to it: a property with a plain value, an
+// item of a list with its index, or a spread.
+function* settingsIn(node, path) {
+  const file = node.getSourceFile();
+  if (ts.isSpreadElement(node) || ts.isSpreadAssignment(node)) {
+    const spread = `...${node.expression.getText(file)}`;
+    yield { path: [...path, spread], value: spread, at: lineOf(file, node), spread: true };
+    return;
+  }
+  if (!ts.isPropertyAssignment(node)) {
+    for (const child of node.getChildren()) yield* settingsIn(child, path);
+    return;
+  }
+  const inner = [...path, node.name.text ?? node.name.getText(file)];
+  const { initializer } = node;
+  if (ts.isArrayLiteralExpression(initializer)) {
+    for (const [index, item] of initializer.elements.entries()) {
+      if (ts.isSpreadElement(item)) continue;
+      yield { path: inner, value: plainValue(item), at: lineOf(file, item), index };
+    }
+  } else if (!ts.isObjectLiteralExpression(initializer)) {
+    yield { path: inner, value: plainValue(initializer), at: lineOf(file, node) };
+  }
+  yield* settingsIn(initializer, inner);
+}
+
+function plainValue(node) {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+  return undefined;
+}
+
+function loosens(setting, before) {
+  const name = setting.path.at(-1);
+  const earlier = before.filter((other) => samePath(other, setting));
+  if (setting.spread) return false;
+  if (setting.index !== undefined && SKIP_LISTS.test(name)) {
+    return !earlier.some((other) => other.value === setting.value);
+  }
+  if (severity(setting)) {
+    return LOOSE_SEVERITIES.has(setting.value) && !earlier.some(sameValue(setting));
+  }
+  if (setting.index !== undefined) return false;
+  if (TS_CHECK.test(name)) return setting.value === false && !earlier.some(sameValue(setting));
+  if (TS_LOOSE.test(name) || LOOSE_SWITCHES.has(name)) {
+    return setting.value === true && !earlier.some(sameValue(setting));
+  }
+  if (setting.path.includes('thresholds') && typeof setting.value === 'number') {
+    return earlier.some((other) => typeof other.value === 'number' && other.value > setting.value);
+  }
+  return false;
+}
+
+// A rule's level: its value, or the first item of its list of options.
+function severity(setting) {
+  return setting.path.at(-2) === 'rules' && (setting.index ?? 0) === 0;
+}
+
+function keepsACheck(setting) {
+  const name = setting.path.at(-1);
+  if (setting.spread || name === 'extends') return true;
+  if (severity(setting)) return ERROR_SEVERITIES.has(setting.value);
+  if (setting.index !== undefined) return name === 'include';
+  if (TS_CHECK.test(name)) return setting.value === true;
+  return setting.path.includes('thresholds') && typeof setting.value === 'number';
+}
+
+// Whether a setting after the edit still holds the check that one before it held.
+function keeps(after, before) {
+  if (!samePath(after, before)) return false;
+  if (severity(before)) return severity(after) && ERROR_SEVERITIES.has(after.value);
+  if (before.index !== undefined) return after.value === before.value;
+  if (TS_CHECK.test(before.path.at(-1))) return after.value === true;
+  return true;
+}
+
+function samePath(one, other) {
+  return one.path.join('\n') === other.path.join('\n');
+}
+
+function sameValue(setting) {
+  return (other) => other.value === setting.value;
 }
 
 function addedLines(edit) {

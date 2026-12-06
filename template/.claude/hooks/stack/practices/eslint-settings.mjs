@@ -1,7 +1,17 @@
 // From the react-service template: change the template, not this copy.
-import { addedTo, changedSetting, loosening } from './config.mjs';
+import { addedTo, changedSetting, loosening, unreadLoosenings } from './config.mjs';
 import { covers, samples } from './paths.mjs';
-import { Unknown, at, canonical, configOf, held, isObject, items } from './settings.mjs';
+import {
+  Unknown,
+  at,
+  branchReadings,
+  canonical,
+  configOf,
+  held,
+  isObject,
+  items,
+  readLines,
+} from './settings.mjs';
 import { skipList } from './tool-settings.mjs';
 
 const LEVELS = new Map([
@@ -23,10 +33,18 @@ const RESTRICTED = new Map([
 
 // An ESLint config, judged on each path its entries name, before and after the edit: an entry
 // the edit writes that lowers a rule there, a rule at error there that nothing holds after it,
-// a path its global ignores gain, and a preset it no longer holds.
+// a path its global ignores gain, and a preset it no longer holds. Each branch of the config is
+// judged on its own, and a line the reader did not read by its setting's name.
 export function* loosenings(edit, fresh, old) {
-  const after = entriesOf(edit.rel, fresh);
-  const before = old ? entriesOf(edit.rel, old) : [];
+  const read = (parsed) => () => parsed && configOf(edit.rel, parsed.file, { entries: true });
+  const [before, after] = branchReadings([read(old), read(fresh)]);
+  for (const [index, config] of after.entries()) {
+    yield* judged(edit, items(before[index]), items(config));
+  }
+  yield* unreadLoosenings(edit, fresh, old, { before: readLines(before), after: readLines(after) });
+}
+
+function* judged(edit, before, after) {
   yield* skipList(edit, 'ignores', globalIgnores(before), globalIgnores(after), ignored);
   const kept = new Set(after.filter(isPreset).map(canonical));
   for (const entry of before.filter((each) => isPreset(each) && !kept.has(canonical(each)))) {
@@ -41,10 +59,6 @@ export function* loosenings(edit, fresh, old) {
       yield* ruleAt(edit, rule, was.get(rule), is.get(rule));
     }
   }
-}
-
-function entriesOf(rel, parsed) {
-  return items(configOf(rel, parsed.file, { entries: true }));
 }
 
 // A preset such as js.configs.recommended: the check cannot read which rules it turns on.
@@ -67,12 +81,14 @@ function ignored(patterns, path) {
   return parts.some((_, index) => covers(patterns, parts.slice(0, index + 1).join('/')));
 }
 
+// The paths an entry names under `files` or `ignores`; null when it names none. An entry whose
+// files the check cannot read applies to every path, so that what it switches off is judged.
 function patternsOf(entry, key) {
   const setting = at(entry, key);
   if (setting === undefined) return null;
-  return items(setting)
-    .map((each) => each.value)
-    .filter((each) => typeof each === 'string' && !each.startsWith('!'));
+  const patterns = items(setting).map((each) => each.value);
+  if (key === 'files' && patterns.some((each) => typeof each !== 'string')) return null;
+  return patterns.filter((each) => typeof each === 'string' && !each.startsWith('!'));
 }
 
 function pathsOf(entries) {
