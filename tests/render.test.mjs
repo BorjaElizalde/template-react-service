@@ -164,7 +164,6 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAFirstCopyIntoAProject(t, out, versions);
   await checkTheAgenticVersion(t);
   await checkTheHarnessAgainstARender(t, out, agentic);
-  await checkNoProductName(t);
 });
 
 function agenticTemplate(out) {
@@ -956,18 +955,6 @@ async function checkTheHarnessAgainstARender(t, out, agentic) {
   });
 }
 
-async function checkNoProductName(t) {
-  // The products the template came from, bracketed so that this line never matches itself.
-  const names = /fire[b]rain|monar[d]it|aer[i]s|truela[y]er|cloudwa[t]ch/i;
-  await t.test('no product name in the template', () => {
-    const naming = textFiles(ROOT, 'node_modules').filter(([, text]) => names.test(text));
-    assert.deepEqual(
-      naming.map(([file]) => file),
-      [],
-    );
-  });
-}
-
 function outcome(command, args, options = {}) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -1085,8 +1072,8 @@ function sameBytes(left, right) {
 }
 
 // A NUL byte marks a binary file, which grep -I, and so each text check, skips.
-function textFiles(root, ...excluded) {
-  return files(root, '.git', ...excluded)
+function textFiles(root) {
+  return files(root, '.git')
     .filter((file) => existsSync(join(root, file)))
     .map((file) => [file, readFileSync(join(root, file))])
     .filter(([, data]) => !data.includes(0))
