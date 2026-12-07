@@ -39,6 +39,8 @@ const STATUS = new Map([
 ]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const HELD_FILES = 'scripts/held-files.mjs';
+// git's magic that leaves out what a pathspec matches, as in ':!.claude', and the path after it.
+const EXCLUSION = /^:(?:[/!^]*[!^]|\([^)]*\bexclude\b[^)]*\))(.*)$/s;
 // The options of a make the recipe runs that keep its Makefile and its targets.
 const MAKE_OPTIONS =
   /^(-[sikj]+\d*|--(silent|quiet|no-print-directory|keep-going|ignore-errors|jobs(=\d+)?))$/;
@@ -339,15 +341,35 @@ function settingsOf(tool, words, heldOf, pathspecs) {
   }
   const files = tool.commands?.includes(valueOf(paths[0]?.word ?? '')) ? paths.slice(1) : paths;
   const items = files.map((word) => heldOf(pathRead(tool, valueOf(word.word)), [word]));
-  // The files git lists for the pathspecs, which the check cannot list.
-  if (pathspecs.length > 0) {
-    const text = pathspecs.map((word) => word.word).join(' ');
-    items.push(heldOf(new Unknown(text), pathspecs));
-  }
+  const held = heldFilesOf(pathspecs, heldOf);
+  items.push(...held.read);
   if (tool.paths && items.length > 0) {
     settings.set('paths', { kind: tool.paths, setting: heldOf(items, [...files, ...pathspecs]) });
   }
+  if (held.excluded.length > 0) {
+    settings.set('exclusions', { kind: skipList, setting: heldOf(held.excluded, pathspecs) });
+  }
   return settings;
+}
+
+// The files git lists for the held-files script's pathspecs: `.` reads every file, and an
+// exclusion skips its path. Any other pathspec, such as a kind, gives files the check cannot list.
+function heldFilesOf(pathspecs, heldOf) {
+  const read = [];
+  const excluded = [];
+  const unread = [];
+  for (const word of pathspecs) {
+    const value = valueOf(word.word);
+    const exclusion = typeof value === 'string' ? EXCLUSION.exec(value) : null;
+    if (exclusion) excluded.push(heldOf(exclusion[1], [word]));
+    else if (value === '.') read.push(heldOf('**/*', [word]));
+    else unread.push(word);
+  }
+  if (unread.length > 0) {
+    const text = unread.map((word) => word.word).join(' ');
+    read.push(heldOf(new Unknown(text), unread));
+  }
+  return { read, excluded };
 }
 
 // A list holds each value its flag is given; a filter given twice holds both.

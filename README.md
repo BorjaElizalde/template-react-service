@@ -147,7 +147,9 @@ under a name the template doesn't use is the project's, and an update keeps it.
   sets one of them gives `files: ['src/**', 'tests/**']`. `react-service/no-literal-string` is off
   until the project turns it on, for the folders whose copy is in a messages catalog.
 - **TypeScript**, **knip** and **Vitest**: their settings go in `tsconfig.json`, `knip.js` and
-  `vitest.config.ts`.
+  `vitest.config.ts`. `make typecheck` checks each file that `include` matches, whether git holds
+  it or not, so a TypeScript file that git ignores and no file imports, such as a scratch file,
+  goes in `exclude` in `tsconfig.json`.
 - **Vite**: the build's plugins go in a `vite.config.ts` of the project's own, after `react()`, as
   `@vitejs/plugin-react`'s README shows, and `make test` runs them too. That file imports neither
   `vitest.base.ts` nor `vitest.config.ts`.
