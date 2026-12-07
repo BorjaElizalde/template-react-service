@@ -14,7 +14,7 @@ import * as toolSettings from './tool-settings.mjs';
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
 // The configs written as scripts that can switch a check off, the template's bases among them.
 const SCRIPT_CONFIG =
-  /(^|\/)((eslint|knip|playwright|vite|vitest)\.config|knip|(eslint|knip)\.base)\.[cm]?[jt]s$/;
+  /(^|\/)((eslint|knip|playwright|vite|vitest)\.config|knip|(eslint|knip|vitest)\.base)\.[cm]?[jt]s$/;
 const ESLINT_CONFIG = /(^|\/)eslint\.(config|base)\.[cm]?[jt]s$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
 const JSCPD = /(^|\/)\.jscpd\.json$/;

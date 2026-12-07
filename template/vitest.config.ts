@@ -1,16 +1,5 @@
-import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: { tsconfigPaths: true },
-  test: {
-    globals: true,
-    environment: 'jsdom',
-    include: ['tests/**/*.test.{ts,tsx}'],
-    coverage: {
-      provider: 'v8',
-      include: ['src/**'],
-    },
-  },
-});
+import base from './vitest.base.ts';
+
+export default mergeConfig(base, defineConfig({}));

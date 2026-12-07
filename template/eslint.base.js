@@ -100,6 +100,7 @@ export default [
       'scripts/held-files.mjs',
       'eslint.base.js',
       'knip.base.js',
+      'vitest.base.ts',
     ],
   },
   js.configs.recommended,

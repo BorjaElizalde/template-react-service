@@ -255,7 +255,8 @@ function knipBefore(rel) {
   return null;
 }
 
-// The test settings of vitest.config.* or vite.config.*, at the root and in each project.
+// The test settings of vitest.config.*, vite.config.* or vitest.base.*, at the root and in each
+// project.
 function* vitestSettings(config, earlier) {
   const test = at(config, 'test');
   yield* testSettings('', test);

@@ -31,8 +31,8 @@ lint lint-check typecheck dead-code duplication test: $(INSTALLED)
 
 # The template's own files at the project's root. The template's tests check them, so prettier and
 # jscpd leave them out: a project whose tool is newer than the template's could not fix them.
-TEMPLATE_FILES := eslint.base.js knip.base.js tsconfig.base.json .jscpd.json eslint-rules \
-  scripts/placement-audit.mjs scripts/held-files.mjs
+TEMPLATE_FILES := eslint.base.js knip.base.js vitest.base.ts tsconfig.base.json .jscpd.json \
+  eslint-rules scripts/placement-audit.mjs scripts/held-files.mjs
 # Runs the command after the kinds and `--` on the files git holds or would add, of those kinds,
 # each name an argument of its own. prettier and jscpd take the files by name: in a folder it
 # walks, each skips a file that a .gitignore lists. No check reads .claude/, which holds the

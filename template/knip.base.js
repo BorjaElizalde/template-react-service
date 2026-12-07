@@ -5,7 +5,8 @@ export default {
   // The harness, whose scripts its hooks start, and the lists eslint.base.js exports for a project
   // to add to.
   ignore: ['.claude/**', 'eslint.base.js'],
-  // make runs these, and knip reads no Makefile.
-  entry: ['scripts/placement-audit.mjs', 'scripts/held-files.mjs'],
+  // make runs the two scripts, and knip reads no Makefile. Every project gets vitest.base.ts, which
+  // a vitest.config.ts the project wrote itself may not import.
+  entry: ['scripts/placement-audit.mjs', 'scripts/held-files.mjs', 'vitest.base.ts'],
   ignoreDependencies: ['jscpd', 'prettier'],
 };
