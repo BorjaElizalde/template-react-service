@@ -29,6 +29,7 @@ const CHECKERS = [
   'TypeScript',
   'Prettier',
   'Vitest',
+  'Playwright',
   'knip',
   'jscpd',
   'gitleaks',

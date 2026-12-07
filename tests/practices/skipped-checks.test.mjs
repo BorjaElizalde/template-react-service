@@ -22,6 +22,14 @@ const LOG = "console.log('ready');";
 const WRONG = "export const count: number = 'three';";
 const A_TEST = "it('adds an order', () => {});";
 const IMPORTS = "import { describe, it, test } from 'vitest';\n";
+// A test skip's reason says the outside condition that makes the test impossible here.
+const OUTSIDE = `The payment sandbox is down on Sundays. ${TRIED}`;
+const SPEC = 'e2e/orders.spec.ts';
+const PLAYWRIGHT = "import { test } from '@playwright/test';\n";
+// A test whose body runs the line, with the context each tool passes it.
+const vitestTest = (line) => `it('adds an order', (ctx) => {\n  ${line}\n});`;
+const playwrightTest = (line) =>
+  `test('adds an order', async ({ browserName }, testInfo) => {\n  ${line}\n});`;
 const component = (body) => `export function Orders() {\n  return (\n    ${body}\n  );\n}\n`;
 const OPEN_BEFORE = 'export const ready = true;\n';
 // A test whose template strings hold the text of comments, as a test of generated code does.
@@ -322,6 +330,443 @@ cases(
 );
 
 cases(
+  'a test skip written as a Vitest option',
+  [
+    ['skip', STOP, "it('adds an order', { skip: true }, () => {});"],
+    ['todo', STOP, "it('adds an order', { todo: true }, () => {});"],
+    ['fails', STOP, "it('adds an order', { fails: true }, () => {});"],
+    ['only', STOP, "it('adds an order', { only: true }, () => {});"],
+    ['skip on a condition', STOP, "it('adds an order', { skip: isCi }, () => {});"],
+    [
+      'skip set to false, which runs the test',
+      SILENT,
+      "it('adds an order', { skip: false }, () => {});",
+    ],
+    ['a timeout, which skips nothing', SILENT, "it('adds an order', { timeout: 500 }, () => {});"],
+    ['on describe', STOP, "describe('orders', { skip: true }, () => {});"],
+    ['on it.each', STOP, "it.each([1])('adds %i orders', { skip: true }, () => {});"],
+    ['on describe.each', STOP, "describe.each([1])('orders %i', { skip: true }, () => {});"],
+    ['on it.for', STOP, "it.for([1])('adds %i orders', { skip: true }, () => {});"],
+    [
+      'with the reason on the lines above',
+      REMIND,
+      `// ${OUTSIDE}\nit('adds an order', { skip: true }, () => {});`,
+    ],
+  ],
+  (want, test) => answers(editCall(TEST_FILE, A_TEST, test, `${IMPORTS}${A_TEST}`), want),
+);
+
+cases(
+  'a skip called on a Vitest test context',
+  [
+    ['ctx.skip()', STOP, vitestTest('ctx.skip();')],
+    ['a skip taken from the context', STOP, "it('adds an order', ({ skip }) => {\n  skip();\n});"],
+    [
+      'skip(condition, note), its note no reason',
+      STOP,
+      "it('adds an order', ({ skip }) => {\n  skip(isCi, 'the sandbox');\n});",
+    ],
+    [
+      'ctx.skip() under it.for',
+      STOP,
+      "it.for([1])('adds %i orders', (count, ctx) => {\n  ctx.skip();\n});",
+    ],
+    ['ctx.skip() in a hook', STOP, 'beforeEach((ctx) => {\n  ctx.skip();\n});'],
+    ['ctx.skip(note) with the reason', SILENT, vitestTest(`ctx.skip('${OUTSIDE}');`)],
+    [
+      'skip(condition, note) with the reason',
+      SILENT,
+      `it('adds an order', ({ skip }) => {\n  skip(isCi, '${OUTSIDE}');\n});`,
+    ],
+    [
+      'ctx.skip() with the reason on the lines above',
+      REMIND,
+      vitestTest(`// ${OUTSIDE}\n  ctx.skip();`),
+    ],
+    [
+      'a skip method of a case of it.each',
+      REMIND,
+      "it.each([pager])('pages %s', (page) => {\n  page.skip(1);\n});",
+    ],
+    [
+      'a skip method of a case of it.for',
+      REMIND,
+      "it.for([pager])('pages %s', (page, ctx) => {\n  page.skip(ctx.task.id);\n});",
+    ],
+    [
+      "a skip option of a fixture's query",
+      SILENT,
+      "it('adds an order', async ({ db }) => {\n  await db.orders.findMany({ skip: 10 });\n});",
+    ],
+  ],
+  (want, test) => answers(editCall(TEST_FILE, A_TEST, test, `${IMPORTS}${A_TEST}`), want),
+);
+
+cases(
+  'a Playwright test skip',
+  [
+    ['test.fail(title, body)', STOP, "test.fail('adds an order', async () => {});"],
+    ['test.fail() in the body', STOP, playwrightTest('test.fail();')],
+    [
+      'test.fail(condition, description), its description no reason',
+      STOP,
+      playwrightTest("test.fail(browserName === 'webkit', 'flaky');"),
+    ],
+    ['testInfo.fail()', STOP, playwrightTest('testInfo.fail();')],
+    ['testInfo.skip()', STOP, playwrightTest('testInfo.skip();')],
+    ['test.info().skip()', STOP, playwrightTest('test.info().skip();')],
+    ['testInfo.fixme()', STOP, playwrightTest('testInfo.fixme();')],
+    [
+      'step.skip()',
+      STOP,
+      playwrightTest("await test.step('pays', async (step) => {\n    step.skip();\n  });"),
+    ],
+    [
+      'an annotation of type skip',
+      STOP,
+      "test('adds an order', { annotation: { type: 'skip' } }, async () => {});",
+    ],
+    [
+      'an annotation of type fixme in a list',
+      STOP,
+      "test('adds an order', { annotation: [{ type: 'fixme' }] }, async () => {});",
+    ],
+    [
+      'an annotation of type fail',
+      STOP,
+      "test('adds an order', { annotation: { type: 'fail' } }, async () => {});",
+    ],
+    [
+      'an annotation of another type, which skips nothing',
+      REMIND,
+      "test('adds an order', { annotation: { type: 'issue', description: '#12' } }, async () => {});",
+    ],
+    ['test.fail.only', STOP, "test.fail.only('adds an order', async () => {});"],
+    ['test.describe.fixme', STOP, "test.describe.fixme('orders', () => {});"],
+    ['test.describe.serial.only', STOP, "test.describe.serial.only('orders', () => {});"],
+    ['test.fail() for a suite', STOP, "test.describe('orders', () => {\n  test.fail();\n});"],
+    [
+      'testInfo.skip() in a fixture',
+      STOP,
+      'export const authed = test.extend({\n  account: async ({}, use, testInfo) => {\n' +
+        "    testInfo.skip();\n    await use('none');\n  },\n});",
+    ],
+    [
+      'testInfo.skip() in a hook',
+      STOP,
+      'test.beforeEach(async ({}, testInfo) => {\n  testInfo.skip();\n});',
+    ],
+    ['test.slow(), which skips nothing', REMIND, playwrightTest('test.slow();')],
+  ],
+  (want, test) => answers(writeCall(SPEC, `${PLAYWRIGHT}${test}\n`, PLAYWRIGHT), want),
+);
+
+cases(
+  "a test skip's reason in the description its tool reads",
+  [
+    [
+      'test.skip(condition, description)',
+      REMIND,
+      playwrightTest(`test.skip(browserName === 'webkit', '${OUTSIDE}');`),
+    ],
+    [
+      'test.fixme(condition, description)',
+      REMIND,
+      playwrightTest(`test.fixme(browserName === 'webkit', '${OUTSIDE}');`),
+    ],
+    [
+      'test.fail(condition, description)',
+      REMIND,
+      playwrightTest(`test.fail(browserName === 'webkit', '${OUTSIDE}');`),
+    ],
+    [
+      'test.skip(description), which a Vitest file reads as a title',
+      STOP,
+      playwrightTest(`test.skip('${OUTSIDE}');`),
+    ],
+    ['test.info().skip(description)', REMIND, playwrightTest(`test.info().skip('${OUTSIDE}');`)],
+    ['testInfo.fixme(description)', REMIND, playwrightTest(`testInfo.fixme('${OUTSIDE}');`)],
+    [
+      'testInfo.skip(condition, description)',
+      REMIND,
+      playwrightTest(`testInfo.skip(browserName === 'webkit', '${OUTSIDE}');`),
+    ],
+    [
+      'step.skip(condition, description)',
+      REMIND,
+      playwrightTest(
+        `await test.step('pays', async (step) => {\n    step.skip(true, '${OUTSIDE}');\n  });`,
+      ),
+    ],
+    [
+      'step.skip(description), which Playwright does not read',
+      STOP,
+      playwrightTest(
+        `await test.step('pays', async (step) => {\n    step.skip('${OUTSIDE}');\n  });`,
+      ),
+    ],
+    [
+      "an annotation's description",
+      REMIND,
+      `test('adds an order', { annotation: { type: 'skip', description: '${OUTSIDE}' } }, async () => {});`,
+    ],
+    [
+      'a description built from parts',
+      STOP,
+      playwrightTest(`test.skip(isCi, \`${OUTSIDE} on \${browserName}\`);`),
+    ],
+    [
+      'test.skip() with the reason on the lines above',
+      REMIND,
+      playwrightTest(`// ${OUTSIDE}\n  test.skip();`),
+    ],
+  ],
+  (want, test) => answers(writeCall(SPEC, `${PLAYWRIGHT}${test}\n`, PLAYWRIGHT), want),
+);
+
+cases(
+  'a title in the reason form, which is no reason',
+  [
+    ['in Playwright', SPEC, `${PLAYWRIGHT}test.skip('${OUTSIDE}', async () => {});`],
+    [
+      'with options before the body',
+      SPEC,
+      `${PLAYWRIGHT}test.fixme('${OUTSIDE}', { tag: '@slow' }, async () => {});`,
+    ],
+    ['with the body passed by name', SPEC, `${PLAYWRIGHT}test.fail('${OUTSIDE}', addsAnOrder);`],
+    [
+      'on a skip taken from the runner',
+      SPEC,
+      `${PLAYWRIGHT}const { skip } = test;\nskip('${OUTSIDE}', async () => {});`,
+    ],
+    ['in Vitest', TEST_FILE, `${IMPORTS}it.skip('${OUTSIDE}', () => {});`],
+    ['it.skip with no body', TEST_FILE, `${IMPORTS}it.skip('${OUTSIDE}');`],
+    ['test.skip with no body', TEST_FILE, `${IMPORTS}test.skip('${OUTSIDE}');`],
+    ['describe.skip with no body', TEST_FILE, `${IMPORTS}describe.skip('${OUTSIDE}');`],
+    [
+      'bench.skip with no body',
+      TEST_FILE,
+      `import { bench } from 'vitest';\nbench.skip('${OUTSIDE}');`,
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), STOP),
+);
+
+// A suite, a benchmark or a step takes no description, and a call that registers a test takes its
+// title, so a condition and a reason there are a title and a body to the tool.
+cases(
+  'a condition and a reason where the tool reads no description',
+  [
+    ['describe.skip', TEST_FILE, `${IMPORTS}describe.skip(true, '${OUTSIDE}');`],
+    ['bench.skip', TEST_FILE, `import { bench } from 'vitest';\nbench.skip(true, '${OUTSIDE}');`],
+    ['test.describe.skip', SPEC, `${PLAYWRIGHT}test.describe.skip(true, '${OUTSIDE}');`],
+    [
+      'test.step.skip',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest(`await test.step.skip(true, '${OUTSIDE}');`)}`,
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), STOP),
+);
+
+cases(
+  'a runner under another name',
+  [
+    [
+      'test.extend',
+      STOP,
+      TEST_FILE,
+      `${IMPORTS}const mine = test.extend({});\nmine.skip('adds an order', () => {});`,
+    ],
+    [
+      'an extend of test.extend',
+      STOP,
+      TEST_FILE,
+      `${IMPORTS}const mine = test.extend({});\nconst ours = mine.extend({});\nours.only('adds an order', () => {});`,
+    ],
+    [
+      'an import alias',
+      STOP,
+      TEST_FILE,
+      "import { it as spec } from 'vitest';\nspec.skip('adds an order', () => {});",
+    ],
+    [
+      'a namespace import',
+      STOP,
+      TEST_FILE,
+      "import * as vt from 'vitest';\nvt.it.skip('adds an order', () => {});",
+    ],
+    [
+      'a suite taken from test',
+      STOP,
+      TEST_FILE,
+      `${IMPORTS}const { describe: group } = test;\ngroup.skip('orders', () => {});`,
+    ],
+    [
+      'a skip taken from test',
+      STOP,
+      TEST_FILE,
+      `${IMPORTS}const { skip } = test;\nskip('adds an order', () => {});`,
+    ],
+    [
+      "Playwright's test under another name",
+      STOP,
+      SPEC,
+      "import { test as base } from '@playwright/test';\nbase.skip('adds an order', async () => {});",
+    ],
+    [
+      "Playwright's default export",
+      STOP,
+      SPEC,
+      "import pw from '@playwright/test';\npw.skip('adds an order', async () => {});",
+    ],
+    [
+      "a runner of the project's fixture file, under a runner's name",
+      STOP,
+      SPEC,
+      "import { test } from './fixtures';\ntest.fixme('adds an order', async () => {});",
+    ],
+    [
+      "a runner of the project's fixture file that registers a test",
+      STOP,
+      SPEC,
+      "import { authed } from './fixtures';\n\nauthed('lists the orders', async () => {});\n" +
+        "authed.fixme('adds an order', async () => {});",
+    ],
+  ],
+  (want, rel, content) => answers(writeCall(rel, `${content}\n`), want),
+);
+
+cases(
+  'a call named like a skip on what is no runner',
+  [
+    [
+      'assert.fail() from node:assert',
+      TEST_FILE,
+      `import assert from 'node:assert';\n${IMPORTS}it('adds an order', () => {\n  assert.fail('never');\n});`,
+    ],
+    [
+      "RxJS's skip",
+      TEST_FILE,
+      `import { skip } from 'rxjs';\n${IMPORTS}it('adds an order', () => {\n  orders$.pipe(skip(1));\n});`,
+    ],
+    [
+      'a skip method of an object the app exports',
+      TEST_FILE,
+      `import { pager } from '../src/pager';\n${IMPORTS}it('pages', () => {\n  pager.skip(10);\n});`,
+    ],
+    [
+      "a wizard's step beside the step a test.step passes",
+      SPEC,
+      `${PLAYWRIGHT}test('walks the wizard', async () => {\n` +
+        "  await test.step('opens', async (step) => {\n    await step.attach('log', {});\n  });\n" +
+        '  wizard.steps.forEach((step) => step.skip());\n});',
+    ],
+    [
+      'a fixture named todo',
+      SPEC,
+      "import { test as base } from '@playwright/test';\n" +
+        "const test = base.extend({ todo: async ({}, use) => use('pay') });\n" +
+        "test('adds a todo', async ({ todo }) => {\n  expect(todo).toBe('pay');\n});",
+    ],
+    [
+      'an expectation on an object with an only key',
+      SPEC,
+      `${PLAYWRIGHT}test('adds an order', async () => {\n` +
+        '  test.expect(order).toEqual({ only: true });\n});',
+    ],
+    [
+      "the fields of an event an imported bus passes, read in a test's body",
+      TEST_FILE,
+      `import { bus } from '../src/bus';\n${IMPORTS}it('filters', () => {\n` +
+        "  bus.on('orders:filter', (filter) => {\n    expect(filter.only && filter.skip).toBe(true);\n  });\n});",
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), REMIND),
+);
+
+cases(
+  'a skip called on what a method of an import passes, in a test file',
+  [
+    [
+      'an event bus',
+      `import { bus } from '../src/bus';\n${IMPORTS}it('filters', () => {\n` +
+        "  bus.on('orders:filter', (event) => {\n    event.skip();\n  });\n});",
+    ],
+    [
+      'a query of a model the test watches',
+      `import { Order } from '../src/models';\n${IMPORTS}it('pages', async () => {\n` +
+        "  Order.watch().on('change', (change) => {\n    expect(change).toBeDefined();\n  });\n" +
+        '  await Order.find().skip(10);\n});',
+    ],
+  ],
+  (content) => answers(writeCall(TEST_FILE, `${content}\n`), REMIND),
+);
+
+// Application code calls a name with a string and a function too, as a test is registered.
+cases(
+  'application code shaped like a test',
+  [
+    [
+      "a thunk's payload with a skip field",
+      'src/features/orders/ordersSlice.ts',
+      "import { createAsyncThunk } from '@reduxjs/toolkit';\n" +
+        "export const fetchOrders = createAsyncThunk('orders/fetch', async (page) =>\n" +
+        '  api.list({ skip: page.skip, take: page.take }),\n);',
+    ],
+    [
+      "a command handler's skip and only flags",
+      'scripts/seed.mjs',
+      "import yargs from 'yargs';\n" +
+        "yargs(process.argv.slice(2)).command('seed', 'seeds the database', () => {}, async (argv) => {\n" +
+        '  if (argv.skip) return;\n  if (argv.only) console.log(argv.only);\n});',
+    ],
+    [
+      "an event bus callback's only field",
+      'src/features/orders/filters.ts',
+      "import { bus } from '@shared/bus';\nbus.on('orders:filter', (filter) => {\n  render(filter.only);\n});",
+    ],
+    [
+      "a query's skip beside a watch on the same model",
+      'src/features/orders/page.ts',
+      "import { Order } from '@shared/models';\n" +
+        'export const page = (n) => Order.find().skip(n * 10).limit(10);\n' +
+        "Order.watch().on('change', (change) => {\n  console.info(change);\n});",
+    ],
+    [
+      "a stream callback's skip",
+      'src/features/orders/stream.ts',
+      "import { stream } from '@shared/stream';\nstream.subscribe('orders', (ctx) => {\n  ctx.skip();\n});",
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), SILENT),
+);
+
+cases(
+  'a runner the file does not import',
+  [
+    ["it.skip, which Vitest's globals give", "it.skip('adds an order', () => {});"],
+    [
+      "test.skip on a runner's name taken from a call",
+      "const { test } = make();\ntest.skip('adds an order', () => {});",
+    ],
+    [
+      "it.skip on a parameter with a runner's name",
+      "export function later(it) {\n  it.skip('adds an order', () => {});\n}",
+    ],
+    ['it.skip.each', "it.skip.each([1])('adds %i orders', () => {});"],
+    ['test.describe.skip', "test.describe.skip('orders', () => {});"],
+    ['test.step.skip', playwrightTest("await test.step.skip('pays', async () => {});")],
+    [
+      'it.skip in a script whose JSDoc holds a function type',
+      "/** @param {function(string): void} done */\nexport function later(done) {\n  done('x');\n}\n" +
+        "it.skip('adds an order', () => {});",
+    ],
+  ],
+  (content) => answers(writeCall(TEST_FILE, `${content}\n`), STOP),
+);
+
+cases(
   'a skip the edit does not add',
   [
     [
@@ -445,6 +890,36 @@ cases(
       STOP,
       "it.only('adds an order', () => {});",
       "it.only('adds an order', () => {});\nit.only('totals the orders', () => {});",
+    ],
+    [
+      'an old bare it.todo made test.todo',
+      SILENT,
+      "it.todo('adds an order');",
+      "test.todo('adds an order');",
+    ],
+    [
+      'an old bare describe.skip made suite.skip',
+      SILENT,
+      "describe.skip('orders', () => {});",
+      "suite.skip('orders', () => {});",
+    ],
+    [
+      'an old bare it.skip made a skip option',
+      SILENT,
+      "it.skip('adds an order', () => {});",
+      "it('adds an order', { skip: true }, () => {});",
+    ],
+    [
+      'an old bare it.skip made ctx.skip() in its body',
+      SILENT,
+      "it.skip('adds an order', () => {});",
+      vitestTest('ctx.skip();'),
+    ],
+    [
+      'a bare skip option beside an old bare it.skip',
+      STOP,
+      "it.skip('adds an order', () => {});",
+      "it.skip('adds an order', () => {});\nit('totals the orders', { skip: true }, () => {});",
     ],
   ],
   (want, before, after) =>
@@ -589,6 +1064,145 @@ cases(
     assert.ok(text.includes(`\`${directive}\``), text);
     assert.ok(text.includes(form), text);
     assert.ok(text.includes('Tried <alternative>, but <why it was discarded>'), text);
+  },
+);
+
+const SHAPE =
+  '<the outside condition that makes this test impossible here, and the Tried sentences>';
+const ABOVE = `${SHAPE} on the comment lines above it`;
+const described = (call) =>
+  `${call}(<condition>, '${SHAPE}'), or that reason on the comment lines above it`;
+
+// Each row: the bare skip, the form its stop shows, and that form filled in each way it gives.
+cases(
+  'what a stop says for a test skip, and its form filled in',
+  [
+    [
+      'it.skip',
+      TEST_FILE,
+      `${IMPORTS}it.skip('adds an order', () => {});`,
+      ABOVE,
+      `${IMPORTS}// ${OUTSIDE}\nit.skip('adds an order', () => {});`,
+    ],
+    [
+      'a skip option',
+      TEST_FILE,
+      `${IMPORTS}it('adds an order', { skip: true }, () => {});`,
+      ABOVE,
+      `${IMPORTS}// ${OUTSIDE}\nit('adds an order', { skip: true }, () => {});`,
+    ],
+    [
+      'ctx.skip()',
+      TEST_FILE,
+      `${IMPORTS}${vitestTest('ctx.skip();')}`,
+      described('ctx.skip'),
+      `${IMPORTS}${vitestTest(`ctx.skip(true, '${OUTSIDE}');`)}`,
+      `${IMPORTS}${vitestTest(`// ${OUTSIDE}\n  ctx.skip();`)}`,
+    ],
+    [
+      'a skip taken from the context',
+      TEST_FILE,
+      `${IMPORTS}it('adds an order', ({ skip }) => {\n  skip(isCi);\n});`,
+      described('skip'),
+      `${IMPORTS}it('adds an order', ({ skip }) => {\n  skip(isCi, '${OUTSIDE}');\n});`,
+      `${IMPORTS}it('adds an order', ({ skip }) => {\n  // ${OUTSIDE}\n  skip(isCi);\n});`,
+    ],
+    [
+      'test.fail(condition, description)',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest("test.fail(browserName === 'webkit', 'flaky');")}`,
+      described('test.fail'),
+      `${PLAYWRIGHT}${playwrightTest(`test.fail(browserName === 'webkit', '${OUTSIDE}');`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  test.fail(browserName === 'webkit', 'flaky');`)}`,
+    ],
+    [
+      'testInfo.fixme()',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest('testInfo.fixme();')}`,
+      described('testInfo.fixme'),
+      `${PLAYWRIGHT}${playwrightTest(`testInfo.fixme(true, '${OUTSIDE}');`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  testInfo.fixme();`)}`,
+    ],
+    [
+      'test.info().skip()',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest('test.info().skip();')}`,
+      described('test.info().skip'),
+      `${PLAYWRIGHT}${playwrightTest(`test.info().skip(true, '${OUTSIDE}');`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  test.info().skip();`)}`,
+    ],
+    [
+      'step.skip()',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest("await test.step('pays', async (step) => {\n    step.skip();\n  });")}`,
+      described('step.skip'),
+      `${PLAYWRIGHT}${playwrightTest(`await test.step('pays', async (step) => {\n    step.skip(true, '${OUTSIDE}');\n  });`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`await test.step('pays', async (step) => {\n    // ${OUTSIDE}\n    step.skip();\n  });`)}`,
+    ],
+    [
+      'an annotation',
+      SPEC,
+      `${PLAYWRIGHT}test('adds an order', { annotation: { type: 'fixme' } }, async () => {});`,
+      `{ type: 'fixme', description: '${SHAPE}' }, or that reason on the comment lines above it`,
+      `${PLAYWRIGHT}test(\n  'adds an order',\n  { annotation: { type: 'fixme', description: '${OUTSIDE}' } },\n  async () => {},\n);`,
+      `${PLAYWRIGHT}// ${OUTSIDE}\ntest('adds an order', { annotation: { type: 'fixme' } }, async () => {});`,
+    ],
+    [
+      'test.fail(title, body)',
+      SPEC,
+      `${PLAYWRIGHT}test.fail('adds an order', async () => {});`,
+      ABOVE,
+      `${PLAYWRIGHT}// ${OUTSIDE}\ntest.fail('adds an order', async () => {});`,
+    ],
+    [
+      'test.describe.fixme',
+      SPEC,
+      `${PLAYWRIGHT}test.describe.fixme('orders', () => {});`,
+      ABOVE,
+      `${PLAYWRIGHT}// ${OUTSIDE}\ntest.describe.fixme('orders', () => {});`,
+    ],
+    [
+      'test.skip(description) in a body',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest(`test.skip('${OUTSIDE}');`)}`,
+      described('test.skip'),
+      `${PLAYWRIGHT}${playwrightTest(`test.skip(true, '${OUTSIDE}');`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  test.skip();`)}`,
+    ],
+    [
+      'describe.skip with a component as its name',
+      TEST_FILE,
+      `${IMPORTS}describe.skip(OrderList, () => {});`,
+      ABOVE,
+      `${IMPORTS}// ${OUTSIDE}\ndescribe.skip(OrderList, () => {});`,
+    ],
+    [
+      'it.skip with a name from a loop',
+      TEST_FILE,
+      `${IMPORTS}for (const each of cases) {\n  it.skip(each.name, () => {});\n}`,
+      ABOVE,
+      `${IMPORTS}for (const each of cases) {\n  // ${OUTSIDE}\n  it.skip(each.name, () => {});\n}`,
+    ],
+    [
+      'test.describe.skip with no title',
+      SPEC,
+      `${PLAYWRIGHT}test.describe.skip(() => {});`,
+      ABOVE,
+      `${PLAYWRIGHT}// ${OUTSIDE}\ntest.describe.skip(() => {});`,
+    ],
+    [
+      'test.step.skip with a name from a variable',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest('await test.step.skip(name, async () => {});')}`,
+      ABOVE,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  await test.step.skip(name, async () => {});`)}`,
+    ],
+  ],
+  (rel, bare, form, ...filled) => {
+    const text = says(writeCall(rel, `${bare}\n`));
+    assert.ok(text.includes(`Write it in this form: ${form}`), text);
+    assert.ok(text.includes('Vitest, Playwright'), text);
+    for (const each of filled) assert.notEqual(answer(writeCall(rel, `${each}\n`)), STOP, each);
   },
 );
 
