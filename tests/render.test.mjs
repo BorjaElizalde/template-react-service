@@ -59,6 +59,11 @@ const APP = {
 const UNFORMATTED = 'export const x=1\n';
 const FORMATTED = 'export const x = 1;\n';
 const LOGS = "export function shout(): void {\n  console.log('ready');\n}\n";
+const FOCUSED =
+  "import { double } from '@app/double';\nimport { describe, expect, it } from 'vitest';\n\n" +
+  "describe('double', () => {\n  it.only('doubles a number', () => {\n" +
+  "    expect(double(21)).toBe(42);\n  });\n  it('doubles zero', () => {\n" +
+  '    expect(double(0)).toBe(1);\n  });\n});\n';
 const component = (name, markup) => `export function ${name}() {\n  return ${markup};\n}\n`;
 // Each file breaks one rule of eslint.base.js, which ESLint must report under this id.
 const LINT_VIOLATIONS = {
@@ -986,6 +991,24 @@ async function checkEachLeg(t, project) {
       withFiles(project, { 'src/shared/utils/case.ts': FORMATTED }, () => {
         assertFails(project, 'placement');
       });
+    },
+  );
+  // Vitest reads a run as CI's when CI or a CI provider's own variable, such as GITHUB_ACTIONS, is
+  // set, so a developer machine's run has none of them.
+  await t.test(
+    'make test fails on a focused test beside a failing one, on a developer machine and in CI',
+    () => {
+      const developerMachine = { PATH: process.env.PATH, HOME: process.env.HOME };
+      const runs = {
+        'a developer machine': developerMachine,
+        CI: { ...developerMachine, CI: 'true' },
+      };
+      const passed = withFiles(project, { 'tests/app/focused.test.ts': FOCUSED }, () =>
+        Object.entries(runs)
+          .filter(([, env]) => outcome('make', ['-s', '-C', project, 'test'], { env }).ok)
+          .map(([name]) => name),
+      );
+      assert.deepEqual(passed, []);
     },
   );
 }

@@ -1105,13 +1105,6 @@ cases(
       '    globals: true,\n',
       '    globals: true,\n    passWithNoTests: true,\n',
     ],
-    [
-      'vitest.base.ts, only tests refused',
-      SILENT,
-      'vitest.base.ts',
-      '    globals: true,\n',
-      '    globals: true,\n    allowOnly: false,\n',
-    ],
   ],
   (want, rel, old, fresh) => {
     const file = templateFile(rel);
@@ -1149,6 +1142,7 @@ cases(
     ],
     ['passing with no tests', STOP, withOwn('{ passWithNoTests: true }'), SEEDED_VITEST],
     ['only tests allowed', STOP, withOwn('{ allowOnly: true }'), SEEDED_VITEST],
+    ['only tests refused', SILENT, withOwn('{ allowOnly: false }'), SEEDED_VITEST],
     [
       'a path coverage skips',
       STOP,
