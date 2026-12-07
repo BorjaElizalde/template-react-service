@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ANSWERS = '.copier-answers.react-service.yaml';
@@ -1071,14 +1072,16 @@ function twice(lines) {
 
 // Each leg's report names the file: Prettier's warning by its path, and jscpd's list of copies by
 // its path from the folder that the files of the copy share, before the lines of the copy. A
-// shell's syntax error repeats the command, and so the name, but in neither form.
+// shell's syntax error repeats the command, and so the name, but in neither form. Each tool
+// colours its report in some places, as Prettier does where CI is set, so the text compared is
+// the report without the terminal's control codes.
 async function checkFileNames(t, project) {
   const names = [...Object.keys(NAMED_MODULES), DASHED];
   const unnamed = (target, content, named) =>
     names.filter((name) =>
       withFiles(project, { [name]: content }, () => {
         const { ok, output } = outcome('make', ['-s', '-C', project, target]);
-        return ok || !output.includes(named(name));
+        return ok || !stripVTControlCharacters(output).includes(named(name));
       }),
     );
   await t.test('make lint-check fails on an unformatted file of each name, and names it', () => {
