@@ -6,6 +6,6 @@ export default {
   // to add to.
   ignore: ['.claude/**', 'eslint.base.js'],
   // make runs these, and knip reads no Makefile.
-  entry: ['scripts/placement-audit.mjs'],
+  entry: ['scripts/placement-audit.mjs', 'scripts/held-files.mjs'],
   ignoreDependencies: ['jscpd', 'prettier'],
 };

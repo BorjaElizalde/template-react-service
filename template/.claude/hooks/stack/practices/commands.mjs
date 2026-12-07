@@ -38,6 +38,7 @@ const STATUS = new Map([
   ['false', 1],
 ]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+const HELD_FILES = 'scripts/held-files.mjs';
 // The options of a make the recipe runs that keep its Makefile and its targets.
 const MAKE_OPTIONS =
   /^(-[sikj]+\d*|--(silent|quiet|no-print-directory|keep-going|ignore-errors|jobs(=\d+)?))$/;
@@ -238,13 +239,16 @@ export function commandsOf(text, heldOf) {
   return read.includes(null) ? null : read.filter(Boolean);
 }
 
-// A checker's run, with its settings; a make, with its targets; another command that runs a
-// check, or any other command, as its words, the variables set before it among them, since one
-// such as SKIP can change what it checks; null for a make it does not read.
+// A checker's run, with its settings, also when the template's held-files script starts it; a
+// make, with its targets; another command that runs a check, or any other command, as its words,
+// the variables set before it among them, since one such as SKIP can change what it checks; null
+// for a make it does not read.
 function readCommand(node, fails, heldOf) {
   const first = node.words.findIndex((word) => !ASSIGNMENT.test(word.word));
   if (first < 0) return undefined;
-  const words = node.words.slice(first);
+  const { pathspecs, end } = heldFilesAt(node.words.slice(first));
+  const words = node.words.slice(first + end);
+  if (words.length === 0) return undefined;
   const at = programAt(words);
   if (at >= words.length) return undefined;
   const program = nameOf(words[at]);
@@ -254,7 +258,7 @@ function readCommand(node, fails, heldOf) {
     key: node.words.map((word) => word.word).join(' '),
   };
   if (CHECKERS.has(program)) {
-    const settings = settingsOf(CHECKERS.get(program), words.slice(at + 1), heldOf);
+    const settings = settingsOf(CHECKERS.get(program), words.slice(at + 1), heldOf, pathspecs);
     return { ...command, kind: 'checker', key: program, settings };
   }
   if (program === 'make') return subMake(command);
@@ -274,6 +278,16 @@ function programAt(words) {
     at += ['-p', '--package'].includes(words[at].word) ? 2 : 1;
   }
   return at;
+}
+
+// The template's held-files script, when the words start with it: where the command it runs
+// starts, after its `--`, and the pathspecs before it, whose files git lists.
+function heldFilesAt(words) {
+  const end = words.findIndex((word) => word.word === '--');
+  const runs = nameOf(words[0]) === 'node' && valueOf(words[1]?.word ?? '') === HELD_FILES;
+  return runs && end > 1
+    ? { end: end + 1, pathspecs: words.slice(2, end) }
+    : { end: 0, pathspecs: [] };
 }
 
 function nameOf(word) {
@@ -313,7 +327,7 @@ function valueOf(word) {
   );
 }
 
-function settingsOf(tool, words, heldOf) {
+function settingsOf(tool, words, heldOf, pathspecs) {
   const { flags, paths } = flagsOf(tool, words);
   const settings = new Map();
   for (const [name, found] of Map.groupBy(flags, (flag) => flag.name)) {
@@ -324,9 +338,14 @@ function settingsOf(tool, words, heldOf) {
     if (!settings.has(name)) settings.set(name, { kind: tool.kinds(name), setting });
   }
   const files = tool.commands?.includes(valueOf(paths[0]?.word ?? '')) ? paths.slice(1) : paths;
-  if (tool.paths && files.length > 0) {
-    const items = files.map((word) => heldOf(pathRead(tool, valueOf(word.word)), [word]));
-    settings.set('paths', { kind: tool.paths, setting: heldOf(items, files) });
+  const items = files.map((word) => heldOf(pathRead(tool, valueOf(word.word)), [word]));
+  // The files git lists for the pathspecs, which the check cannot list.
+  if (pathspecs.length > 0) {
+    const text = pathspecs.map((word) => word.word).join(' ');
+    items.push(heldOf(new Unknown(text), pathspecs));
+  }
+  if (tool.paths && items.length > 0) {
+    settings.set('paths', { kind: tool.paths, setting: heldOf(items, [...files, ...pathspecs]) });
   }
   return settings;
 }

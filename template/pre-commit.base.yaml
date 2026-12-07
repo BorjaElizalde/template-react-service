@@ -1,8 +1,9 @@
 # From the react-service template: change the template, not this copy.
 # The template's commit hooks, which the template-hooks hook in .pre-commit-config.yaml runs.
 # Every local hook runs the project's own pinned tool from node_modules, so a commit and make gate
-# never run two versions of one tool. The other hooks have no npm package: pre-commit builds each
-# from the commit its rev pins.
+# never run two versions of one tool. Each takes the files of the kinds make gate reads, by
+# extension: identify, which gives pre-commit its file types, gives .mts and .cts files none. The
+# other hooks have no npm package: pre-commit builds each from the commit its rev pins.
 repos:
   - repo: local
     hooks:
@@ -17,25 +18,25 @@ repos:
         name: eslint
         entry: node_modules/.bin/eslint --fix --max-warnings 0 --no-warn-ignored
         language: system
-        types_or: [javascript, jsx, ts, tsx]
+        files: \.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$
       - id: prettier
         name: prettier
         entry: node_modules/.bin/prettier --ignore-path .prettierignore --log-level warn --write
         language: system
-        types_or: [javascript, jsx, ts, tsx, css, json, markdown]
+        files: \.(ts|tsx|mts|cts|js|jsx|mjs|cjs|css|json|md)$
         # The harness and the template's own files, as make lint-check leaves them out.
-        exclude: ^(\.claude/|eslint-rules/|scripts/placement-audit\.mjs$|(eslint|knip)\.base\.js$|tsconfig\.base\.json$|\.jscpd\.json$)
+        exclude: ^(\.claude/|eslint-rules/|scripts/(placement-audit|held-files)\.mjs$|(eslint|knip)\.base\.js$|tsconfig\.base\.json$|\.jscpd\.json$)
       - id: typecheck
         name: tsc (make typecheck)
         entry: make --silent typecheck
         language: system
-        types_or: [ts, tsx]
+        files: \.(ts|tsx|mts|cts)$
         pass_filenames: false
       - id: dead-code
         name: knip (make dead-code)
         entry: make --silent dead-code
         language: system
-        types_or: [javascript, jsx, ts, tsx, json]
+        files: \.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$
         pass_filenames: false
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0

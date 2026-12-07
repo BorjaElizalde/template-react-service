@@ -97,6 +97,7 @@ export default [
       '.claude',
       'eslint-rules',
       'scripts/placement-audit.mjs',
+      'scripts/held-files.mjs',
       'eslint.base.js',
       'knip.base.js',
     ],

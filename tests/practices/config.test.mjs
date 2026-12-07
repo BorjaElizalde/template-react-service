@@ -1094,9 +1094,12 @@ cases(
 
 const JSCPD = '.jscpd.json';
 const JSCPD_CONFIG = templateFile(JSCPD);
-const LAST_NOTE = '"them. Tests are left out."';
+const LAST_NOTE = '"them. Tests are left out: those in tests/ and the end-to-end specs in e2e/."';
 const noted = (note) => [LAST_NOTE, `${LAST_NOTE},\n    "${note}"`];
-const SRC_IGNORED = ['"ignore": ["tests/**"]', '"ignore": ["tests/**", "src/**"]'];
+const SRC_IGNORED = [
+  '"ignore": ["tests/**", "e2e/**"]',
+  '"ignore": ["tests/**", "e2e/**", "src/**"]',
+];
 const GENERATED_NOTE = `src/** is generated. ${TRIED}`;
 const FORMATS = '"format": ["typescript", "tsx", "javascript", "jsx"]';
 
@@ -1464,21 +1467,63 @@ cases(
     [
       'jscpd told to skip a copy within one folder',
       STOP,
-      '@$(BIN)/jscpd $(CODE_FILES)',
-      '@$(BIN)/jscpd --skip-local $(CODE_FILES)',
+      '-- $(BIN)/jscpd ||',
+      '-- $(BIN)/jscpd --skip-local ||',
+    ],
+    ['jscpd told to exit with 0', STOP, '-- $(BIN)/jscpd ||', '-- $(BIN)/jscpd --exit-code 0 ||'],
+    ['the jscpd leg taken out of the duplication recipe', STOP, '-- $(BIN)/jscpd ||', '-- echo ||'],
+    [
+      'the jscpd leg taken out, with the placement audit gone from the template files',
+      STOP,
+      'scripts/placement-audit.mjs scripts/held-files.mjs\n',
+      'scripts/held-files.mjs\n',
+      '-- $(BIN)/jscpd ||',
+      '-- echo ||',
+    ],
+    [
+      'a flag on jscpd that changes nothing',
+      SILENT,
+      '-- $(BIN)/jscpd ||',
+      '-- $(BIN)/jscpd --no-tips ||',
+    ],
+    [
+      'the message after a jscpd failure, reworded',
+      SILENT,
+      '"For each copy jscpd lists: delete',
+      '"For each copy that jscpd lists: delete',
+    ],
+    [
+      'prettier told to write in lint-check',
+      STOP,
+      '-- $(PRETTIER) --check',
+      '-- $(PRETTIER) --write',
+    ],
+    [
+      'prettier told to pass a pattern that matches no file',
+      STOP,
+      '-- $(PRETTIER) --check',
+      '-- $(PRETTIER) --check --no-error-on-unmatched-pattern',
+    ],
+    [
+      'a flag on prettier that changes nothing',
+      SILENT,
+      '-- $(PRETTIER) --check',
+      '-- $(PRETTIER) --check --cache',
     ],
     [
       'the kinds of code narrowed',
       STOP,
-      "CODE := '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs'",
+      "CODE := '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs'",
       "CODE := '*.ts'",
     ],
+    ['a kind of code taken out', STOP, "'*.tsx' '*.mts'", "'*.mts'"],
     [
       'a kind of code added, which the check does not tell from a narrowing',
       STOP,
       "'*.cjs'\n",
-      "'*.cjs' '*.mts'\n",
+      "'*.cjs' '*.vue'\n",
     ],
+    ['a kind of formatted file taken out', STOP, " '*.css' '*.json'", " '*.json'"],
     [
       'a folder added to the template files the checks leave out',
       STOP,
@@ -1499,7 +1544,15 @@ cases(
       'Check the types.',
     ],
   ],
-  (want, old, fresh) => answers(editCall('react.mk', old, fresh, REACT_MK), want),
+  // Each pair of values after the answer is a text of react.mk and the text the edit puts there.
+  (want, ...pairs) => {
+    let fresh = REACT_MK;
+    for (let at = 0; at < pairs.length; at += 2) {
+      assert.ok(fresh.includes(pairs[at]), `react.mk holds ${pairs[at]}`);
+      fresh = fresh.replace(pairs[at], pairs[at + 1]);
+    }
+    answers(writeCall('react.mk', fresh, REACT_MK), want);
+  },
 );
 
 const PLACEMENT = 'include react.mk\n\nplacement:\n\tnode scripts/placement-audit.mjs\n';
@@ -1680,6 +1733,7 @@ cases(
 
 const BASE_HOOKS = templateFile('pre-commit.base.yaml');
 const TYPECHECK_ENTRY = 'entry: make --silent typecheck';
+const TYPECHECK_FILES = 'files: \\.(ts|tsx|mts|cts)$';
 const OWN_FILES = `${TEMPLATE_HOOKS}${OWN_HOOK}        files: ^src/\n`;
 const GENERATED_COMMENT = `# The client is generated. ${TRIED}`;
 const OWN_EXCLUDED = `${TEMPLATE_HOOKS}      ${GENERATED_COMMENT}\n${OWN_HOOK}        exclude: ^src/generated/\n`;
@@ -1701,12 +1755,29 @@ cases(
       `        ${TYPECHECK_ENTRY}`,
       `        # typecheck: ${REASON}\n        entry: "true"`,
     ],
-    ['the file types narrowed', STOP, 'types_or: [ts, tsx]', 'types_or: [python]'],
+    [
+      'the file types narrowed',
+      STOP,
+      TYPECHECK_FILES,
+      `${TYPECHECK_FILES}\n        types_or: [python]`,
+    ],
     [
       'the file types narrowed, with the reason above',
       REMIND,
-      '        types_or: [ts, tsx]',
-      `        # typecheck: ${REASON}\n        types_or: [python]`,
+      TYPECHECK_FILES,
+      `${TYPECHECK_FILES}\n        # typecheck: ${REASON}\n        types_or: [python]`,
+    ],
+    [
+      'an extension taken out of the files a hook takes',
+      STOP,
+      TYPECHECK_FILES,
+      'files: \\.(ts|tsx|mts)$',
+    ],
+    [
+      'an extension added to the files a hook takes',
+      SILENT,
+      TYPECHECK_FILES,
+      'files: \\.(ts|tsx|mts|cts|vue)$',
     ],
     [
       'a hook moved to the push',
@@ -1743,11 +1814,17 @@ cases(
     ['a hook renamed', SILENT, '- id: typecheck', '- id: types'],
     ['a hook with a filter flag and an exclude renamed', SILENT, '- id: prettier', '- id: format'],
     ['an exclude removed', SILENT, PRETTIER_EXCLUDE, ''],
-    ...["exclude: ''", 'exclude: "^"', 'exclude: (?:)', 'files: ^$', 'files: $^'].map((filter) => [
+    ...["exclude: ''", 'exclude: "^"', 'exclude: (?:)'].map((filter) => [
       `${filter}, which leaves the hook no file`,
       STOP,
       TYPECHECK_ENTRY,
       `${TYPECHECK_ENTRY}\n        ${filter}`,
+    ]),
+    ...['files: ^$', 'files: $^'].map((filter) => [
+      `${filter}, which leaves the hook no file`,
+      STOP,
+      TYPECHECK_FILES,
+      filter,
     ]),
     ...['((x{1000}){1000}){1000}', 'x{0,10000000}'].map((regex) => [
       `an exclude whose regex spells too long a path, ${regex}`,
@@ -1778,7 +1855,10 @@ cases(
       `      - id: gitleaks\n        entry: ${entry}`,
     ]),
   ],
-  (want, old, fresh) => answers(editCall('pre-commit.base.yaml', old, fresh, BASE_HOOKS), want),
+  (want, old, fresh) => {
+    assert.ok(BASE_HOOKS.includes(old), `pre-commit.base.yaml holds ${old}`);
+    answers(editCall('pre-commit.base.yaml', old, fresh, BASE_HOOKS), want);
+  },
 );
 
 cases(
