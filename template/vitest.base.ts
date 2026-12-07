@@ -12,6 +12,7 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
+    allowOnly: false,
     coverage: {
       provider: 'v8',
       include: ['src/**'],
