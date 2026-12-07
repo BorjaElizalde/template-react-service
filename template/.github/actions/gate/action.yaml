@@ -1,6 +1,6 @@
 # From the react-service template: change the template, not this copy.
 name: Gate
-description: Install the Node version package.json names, then run make gate, which installs the dependencies.
+description: Install the Node version package.json names and the dependencies, then run make gate.
 runs:
   using: composite
   steps:
@@ -8,5 +8,11 @@ runs:
       with:
         node-version-file: package.json
         cache: npm
+    # Only the install gets the job's token, which a project's .npmrc reads as ${NODE_AUTH_TOKEN} for
+    # a package from GitHub Packages. make gate then finds the dependencies installed.
+    - run: make node_modules/.package-lock.json
+      shell: bash
+      env:
+        NODE_AUTH_TOKEN: ${{ github.token }}
     - run: make gate
       shell: bash
