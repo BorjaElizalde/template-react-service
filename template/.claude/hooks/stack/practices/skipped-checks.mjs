@@ -7,7 +7,8 @@ import {
   prettierIgnores,
 } from './directives.mjs';
 import { reasonForm, reasonSteps, short, stop } from './practice.mjs';
-import { commentOn, commentsAbove, commentsOnLine, lineOf, ts } from './source.mjs';
+import { skippedTests } from './skipped-tests.mjs';
+import { commentOn, commentsAbove, commentsOnLine, lineOf } from './source.mjs';
 
 const STOPPED =
   'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a' +
@@ -23,11 +24,8 @@ const DISABLES = /^eslint-disable(-next-line|-line)?$/;
 const SEVERE = new Set(['error', 2]);
 const IGNORE_NOTE =
   '  (TypeScript reports an @ts-expect-error that hides no error, and never an @ts-ignore)';
-const TEST_RUNNERS = new Set(['it', 'test', 'describe', 'suite', 'bench']);
-const TEST_SKIPS = new Set(['skip', 'skipIf', 'runIf', 'todo', 'fails', 'only', 'fixme']);
-const TEST_SKIP_FORM =
-  '<the outside condition that makes this test impossible here, and the Tried sentences> on the' +
-  ' comment lines above it';
+const TEST_SKIP_REASON =
+  '<the outside condition that makes this test impossible here, and the Tried sentences>';
 
 // A check that a file skips: its kind, which the same directive for the same rule shares, the line
 // of its directive, whether its reason is in the form, and the form a stop shows for it.
@@ -252,31 +250,24 @@ function* jscpdSkips({ comments }) {
   }
 }
 
-// Vitest and Playwright take no reason in the call, so it goes in a comment. The kind is the runner
-// and the skip, so that a test's new title or a longer chain keeps an old skip old.
+// A test skip's reason is in the description where its tool reads one, or in a comment on its line
+// or the comment lines above it. Its kind is the unit its runner resolves to and the skip's name,
+// so that a test's new title, a longer chain, or another name for its runner keeps an old skip old.
 function* testSkips({ file, comments }) {
   for (const found of skippedTests(file)) {
-    const at = lineOf(file, found.name);
-    const inForm = reasonForm(`${commentOn(comments, at)}\n${commentsAbove(comments, at)}`);
-    yield skip(`${rootName(found.expression)}.${found.name.text}`, at, inForm, TEST_SKIP_FORM);
+    const at = lineOf(file, found.at);
+    const inForm =
+      reasonForm(found.description?.text ?? '') ||
+      reasonForm(`${commentOn(comments, at)}\n${commentsAbove(comments, at)}`);
+    yield skip(found.kind, at, inForm, testSkipForm(found.description));
   }
 }
 
-function* skippedTests(node) {
-  if (
-    ts.isPropertyAccessExpression(node) &&
-    TEST_SKIPS.has(node.name.text) &&
-    TEST_RUNNERS.has(rootName(node.expression))
-  ) {
-    yield node;
-  }
-  for (const child of node.getChildren()) yield* skippedTests(child);
-}
-
-// `it` in it.skip, and in it.concurrent.skip.
-function rootName(expression) {
-  if (ts.isPropertyAccessExpression(expression)) return rootName(expression.expression);
-  return ts.isIdentifier(expression) ? expression.text : '';
+// A description's place, written with the reason, else the comment lines above.
+function testSkipForm(told) {
+  if (told === null) return `${TEST_SKIP_REASON} on the comment lines above it`;
+  const written = told.written.replace('<reason>', TEST_SKIP_REASON);
+  return `${written}, or that reason on the comment lines above it`;
 }
 
 // The reason is in the form in the directive's own words, or on the comment lines above it.
