@@ -59,6 +59,8 @@ const APP = {
 const UNFORMATTED = 'export const x=1\n';
 const FORMATTED = 'export const x = 1;\n';
 const LOGS = "export function shout(): void {\n  console.log('ready');\n}\n";
+const LINT_AND_TYPE_ERRORS = "export const local: number = 'text';\nconsole.log(local);\n";
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const FOCUSED =
   "import { double } from '@app/double';\nimport { describe, expect, it } from 'vitest';\n\n" +
   "describe('double', () => {\n  it.only('doubles a number', () => {\n" +
@@ -952,6 +954,23 @@ async function checkEachLeg(t, project) {
       }
     },
   );
+  await t.test("make lint-check lints a kind of file that the project's ESLint config adds", () => {
+    const addsAKind = (text) => text.replace('[...base]', "[...base, { files: ['**/*.es6'] }]");
+    withChanged(project, 'eslint.config.js', addsAKind, () =>
+      withFiles(project, { 'tools/legacy.es6': UNUSED }, () => assertFails(project, 'lint-check')),
+    );
+  });
+  // ESLint warns on a file it is given that its config ignores or has no entry for, and
+  // lint-check fails on a warning.
+  await t.test(
+    'make lint-check passes a held file that ESLint does not lint: an image, a document and a built file',
+    () => {
+      const unlinted = { 'src/assets/logo.png': PNG_SIGNATURE, 'docs/notes.md': '# Notes\n' };
+      withFiles(project, unlinted, () =>
+        withStaged(project, 'dist/held.js', UNUSED, () => assertMakes(project, 'lint-check')),
+      );
+    },
+  );
   // A tool that honoured the list would skip the file, and the check would pass.
   await t.test('lint-check checks a committed file that a .gitignore lists', () => {
     withFiles(project, { 'src/app/.gitignore': 'case.ts\n' }, () => {
@@ -1607,6 +1626,50 @@ async function checkWhatGitIgnores(t, project) {
       [],
     );
     assert.ok(!ignores('.env.example'));
+  });
+  await t.test(
+    'make gate passes with the app built into a second folder that .gitignore lists',
+    () => {
+      withChanged(
+        project,
+        '.gitignore',
+        (text) => `${text}build/\n`,
+        () => {
+          run(join(project, 'node_modules/.bin/vite'), ['build', '--outDir', 'build'], {
+            cwd: project,
+          });
+          try {
+            assertMakes(project, 'gate');
+          } finally {
+            rmSync(join(project, 'build'), { recursive: true, force: true });
+          }
+        },
+      );
+    },
+  );
+  const generated = 'src/generated/local.ts';
+  const excludesGenerated = (text) => `${text}src/generated/\n`;
+  // tsc checks each file that include matches, whether git holds it or not.
+  await t.test(
+    'a file that .git/info/exclude lists passes make lint-check, and make gate once tsconfig.json excludes it',
+    () => {
+      const tsconfig =
+        '{\n  "extends": "./tsconfig.base.json",\n  "exclude": ["src/generated"]\n}\n';
+      withChanged(project, '.git/info/exclude', excludesGenerated, () =>
+        withFiles(project, { [generated]: LINT_AND_TYPE_ERRORS }, () => {
+          assertMakes(project, 'lint-check');
+          withTsconfig(project, { 'tsconfig.json': tsconfig }, () => assertMakes(project, 'gate'));
+        }),
+      );
+    },
+  );
+  await t.test('the same file, committed, fails make lint-check and make typecheck', () => {
+    withChanged(project, '.git/info/exclude', excludesGenerated, () =>
+      withStaged(project, generated, LINT_AND_TYPE_ERRORS, () => {
+        assertFails(project, 'lint-check');
+        assertFails(project, 'typecheck');
+      }),
+    );
   });
 }
 

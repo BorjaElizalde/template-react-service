@@ -1383,6 +1383,12 @@ const COMMENTED = MAKEFILE.replace(
 );
 const HELPED =
   'include react.mk\n\ne2e:\n\tnpx playwright test\n\ngate: e2e ## Run every local check.\n';
+// A lint-check of the project's own after the include, in react.mk's form, with ESLint's flags.
+const OWN_LINT_CHECK = (flags) =>
+  `include react.mk\n\nlint-check:\n\t$(HELD) . -- $(ESLINT)${flags}\n` +
+  '\t$(HELD) $(FORMATTED) -- $(PRETTIER) --check\n';
+// A project's own Makefile before a first copy, which the merge replaces with the include.
+const PROJECT_LINT = 'lint:\n\tnpx eslint --max-warnings 0 src\n\ngate: lint\n';
 
 // The comment rule reminds of any comment an edit writes, so a new comment answers REMIND.
 cases(
@@ -1425,6 +1431,20 @@ cases(
       'include react.mk\n\nPORT := 5173\n',
     ],
     [
+      "a project's own ESLint of src/, merged into react.mk's",
+      SILENT,
+      PROJECT_LINT,
+      PROJECT_LINT,
+      'include react.mk\n',
+    ],
+    [
+      'a lint-check after the include that runs the recipe of react.mk',
+      SILENT,
+      'include react.mk\n',
+      'include react.mk\n',
+      OWN_LINT_CHECK(' --max-warnings 0'),
+    ],
+    [
       'the help text of the gate, reworded',
       REMIND,
       HELPED,
@@ -1464,6 +1484,20 @@ cases(
       'include react.mk\n',
       'include react.mk\n',
       `include react.mk\n\n# lint: ${REASON}\nlint-check:\n\t@echo "lint skipped"\n`,
+    ],
+    [
+      'a lint-check after the include whose ESLint has no warning limit',
+      STOP,
+      'include react.mk\n',
+      'include react.mk\n',
+      OWN_LINT_CHECK(''),
+    ],
+    [
+      "a folder taken out of the files a project's ESLint reads",
+      STOP,
+      OWN_LINT_CHECK(' --max-warnings 0'),
+      '$(HELD) . --',
+      "$(HELD) ':!src' . --",
     ],
     [
       'a recipe that names the checker it no longer runs',
@@ -1564,9 +1598,10 @@ cases(
     [
       'ESLint followed by || echo',
       STOP,
-      '\t$(BIN)/eslint --max-warnings 0 .',
-      '\t$(BIN)/eslint --max-warnings 0 . || echo "lint failed"',
+      '-- $(ESLINT) --max-warnings 0',
+      '-- $(ESLINT) --max-warnings 0 || echo "lint failed"',
     ],
+    ['the warning limit taken off ESLint', STOP, '-- $(ESLINT) --max-warnings 0', '-- $(ESLINT)'],
     [
       'the exit 1 dropped from the handler of jscpd',
       STOP,

@@ -29,26 +29,30 @@ $(INSTALLED): package.json package-lock.json
 
 lint lint-check typecheck dead-code duplication test: $(INSTALLED)
 
-# The template's own files at the project's root. The template's tests check them, so prettier and
-# jscpd leave them out: a project whose tool is newer than the template's could not fix them.
+# The template's own files at the project's root. The template's tests check them, so ESLint,
+# prettier and jscpd leave them out: a project whose tool is newer than the template's could not
+# fix them.
 TEMPLATE_FILES := eslint.base.js knip.base.js vitest.base.ts tsconfig.base.json .jscpd.json \
   eslint-rules scripts/placement-audit.mjs scripts/held-files.mjs
-# Runs the command after the kinds and `--` on the files git holds or would add, of those kinds,
-# each name an argument of its own. prettier and jscpd take the files by name: in a folder it
-# walks, each skips a file that a .gitignore lists. No check reads .claude/, which holds the
-# harness.
+# Runs the command after the pathspecs and `--` on the files git holds or would add that they
+# match, each name an argument of its own. ESLint, prettier and jscpd take the files by name: in a
+# folder it walks, ESLint reads a file that git ignores, and prettier and jscpd skip a committed
+# file that a .gitignore lists. No check reads .claude/, which holds the harness.
 HELD = node scripts/held-files.mjs ':!.claude' $(TEMPLATE_FILES:%=':!%')
 CODE := '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs'
 FORMATTED = $(CODE) '*.css' '*.json' '*.md'
 # --ignore-path keeps prettier from reading .gitignore for a named file.
 PRETTIER := $(BIN)/prettier --ignore-path .prettierignore --log-level warn
+# ESLint takes every file, and its config says which kinds it lints. --no-warn-ignored keeps it
+# from warning on a named file that its config ignores or has no entry for, such as an image.
+ESLINT := $(BIN)/eslint --no-warn-ignored
 
 lint: ## Fix what ESLint can fix, and format every file.
-	$(BIN)/eslint --fix .
+	$(HELD) . -- $(ESLINT) --fix
 	$(HELD) $(FORMATTED) -- $(PRETTIER) --write
 
 lint-check: ## Check ESLint's rules and the format, and change no file.
-	$(BIN)/eslint --max-warnings 0 .
+	$(HELD) . -- $(ESLINT) --max-warnings 0
 	$(HELD) $(FORMATTED) -- $(PRETTIER) --check
 
 # The after-edit format hook formats a file only when this lists it: each file lint formats, ended
