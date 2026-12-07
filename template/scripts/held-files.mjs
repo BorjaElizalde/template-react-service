@@ -7,6 +7,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
+const USAGE =
+  'Usage: node scripts/held-files.mjs <pathspec>... -- [<command>...], with a pathspec that is ' +
+  "not an exclusion, such as '*.ts'.";
+// git's magic that leaves out the files a pathspec matches, as in ':!.claude'. Given exclusions
+// alone, or no pathspec, git lists every other file.
+const EXCLUSION = /^:([/!^]*[!^]|\([^)]*\bexclude\b)/;
+
 function heldFiles(pathspecs) {
   const listed = execFileSync(
     'git',
@@ -30,7 +37,17 @@ function runOn([command, ...args], files) {
 }
 
 const end = process.argv.indexOf('--', 2);
-const files = heldFiles(process.argv.slice(2, end));
+const pathspecs = end < 0 ? [] : process.argv.slice(2, end);
 const command = process.argv.slice(end + 1);
-if (command.length === 0) process.stdout.write(files.map((file) => `${file}\0`).join(''));
-else process.exitCode = runOn(command, files);
+if (!pathspecs.some((pathspec) => !EXCLUSION.test(pathspec))) {
+  console.error(USAGE);
+  process.exitCode = 2;
+} else if (command.length === 0) {
+  process.stdout.write(
+    heldFiles(pathspecs)
+      .map((file) => `${file}\0`)
+      .join(''),
+  );
+} else {
+  process.exitCode = runOn(command, heldFiles(pathspecs));
+}
