@@ -64,6 +64,21 @@ const FOCUSED =
   "describe('double', () => {\n  it.only('doubles a number', () => {\n" +
   "    expect(double(21)).toBe(42);\n  });\n  it('doubles zero', () => {\n" +
   '    expect(double(0)).toBe(1);\n  });\n});\n';
+// A build config as plugin-react's README gives it, with a plugin that rewrites double's code, and a
+// test that passes only on the code the build ships.
+const BUILD_CONFIG =
+  "import react from '@vitejs/plugin-react';\nimport { defineConfig } from 'vite';\n\n" +
+  'export default defineConfig({\n  plugins: [\n    react(),\n    {\n' +
+  "      name: 'double-by-adding',\n      transform: (code, id) =>\n" +
+  "        id.endsWith('/src/app/double.ts') ? code.replace('value * 2', 'value + value') : null,\n" +
+  '    },\n  ],\n});\n';
+const BUILT = {
+  'vite.config.ts': BUILD_CONFIG,
+  'tests/app/built.test.ts':
+    "import { double } from '@app/double';\nimport { expect, it } from 'vitest';\n\n" +
+    "it('runs double as the build ships it', () => {\n" +
+    "  expect(String(double)).toContain('value + value');\n});\n",
+};
 const component = (name, markup) => `export function ${name}() {\n  return ${markup};\n}\n`;
 // Each file breaks one rule of eslint.base.js, which ESLint must report under this id.
 const LINT_VIOLATIONS = {
@@ -312,6 +327,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkMakeClaude(t, out, project);
   await checkAProjectsOwnTarget(t, project);
   await checkEachLeg(t, project);
+  await checkABuildConfig(t, project);
   await checkDuplication(t, project);
   await checkFileNames(t, project);
   await checkAProjectWithoutTests(t, out, project);
@@ -319,6 +335,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
   await checkAnUpdateThatBringsTheVitestBase(t, out, versions);
   await checkAnUpdateOfTheVitestBase(t, out, versions, project);
+  await checkAnUpdateThatReadsTheBuildConfig(t, out, versions, project);
   await checkWhatGitIgnores(t, project);
   await checkAFirstCopyIntoAProject(t, out, versions, project);
   await checkTheAgenticVersion(t);
@@ -1013,12 +1030,63 @@ async function checkEachLeg(t, project) {
   );
 }
 
+async function checkABuildConfig(t, project) {
+  await t.test(
+    "make test runs the plugins of the project's vite.config.ts, and make gate passes",
+    () => {
+      withFiles(project, BUILT, () => assertMakes(project, 'gate'));
+    },
+  );
+  await t.test(
+    "Vitest resolves each part of React's plugin once, with or without react() in a vite.config.ts",
+    () => {
+      const without = pluginsVitestResolves(project);
+      const withBuild = withFiles(project, { 'vite.config.ts': BUILD_CONFIG }, () =>
+        pluginsVitestResolves(project),
+      );
+      const react = (names) => names.filter((name) => name.startsWith('vite:react'));
+      assert.deepEqual(react(without), [...new Set(react(without))]);
+      assert.deepEqual(react(withBuild), react(without));
+      assert.ok(withBuild.includes('double-by-adding'), withBuild.join(' '));
+    },
+  );
+  await t.test(
+    "make test fails with Vite's error on a vite.config.ts that throws or does not parse",
+    () => {
+      const broken = {
+        'that throws': "throw new Error('the build config fails');\n",
+        'that does not parse': 'export default {\n',
+      };
+      const failure = `failed to load config from ${join(project, 'vite.config.ts')}`;
+      const unreported = Object.entries(broken)
+        .filter(([, content]) => {
+          const test = () => outcome('make', ['-s', '-C', project, 'test']);
+          const { ok, output } = withFiles(project, { 'vite.config.ts': content }, test);
+          return ok || !output.includes(failure);
+        })
+        .map(([name]) => name);
+      assert.deepEqual(unreported, []);
+    },
+  );
+}
+
 // The config the project's own Vitest resolves.
 async function configVitestResolves(project) {
   const installed = createRequire(join(project, 'package.json')).resolve('vitest/node');
   const { resolveConfig } = await import(pathToFileURL(installed));
   const { vitestConfig } = await resolveConfig({ root: project });
   return vitestConfig;
+}
+
+// The names of the plugins the project's own Vitest resolves, run in the project's folder, where
+// vitest.base.ts looks for vite.config.*.
+function pluginsVitestResolves(project) {
+  const script =
+    "const { resolveConfig } = await import('vitest/node');\n" +
+    'const { viteConfig } = await resolveConfig();\n' +
+    'console.log(JSON.stringify(viteConfig.plugins.map((plugin) => plugin.name)));\n';
+  const printed = run('node', ['--input-type=module', '-e', script], { cwd: project });
+  return JSON.parse(printed.trim().split('\n').at(-1));
 }
 
 // The config the project's own ESLint computes for each file.
@@ -1382,6 +1450,48 @@ async function checkAnUpdateOfTheVitestBase(t, out, versions, project) {
       assert.deepEqual(config.provide, { release: 'v1.1' });
     },
   );
+}
+
+// v1.1's vitest.base.ts gives the tests React's plugin alone, whatever the project's vite.config.ts
+// holds, as an older release's does. v1.2 brings back this tree's files.
+async function checkAnUpdateThatReadsTheBuildConfig(t, out, versions, project) {
+  const releases = join(out, 'releases-before-the-build-config');
+  git(out, 'clone', '--quiet', `file://${versions}`, releases);
+  git(releases, 'checkout', '-q', '--detach', 'v1');
+  const base = join(releases, 'template/vitest.base.ts');
+  const text = readFileSync(base, 'utf8');
+  const reactAlone = text.replace('build?.config ?? ', '');
+  assert.notEqual(reactAlone, text);
+  writeFileSync(base, reactAlone);
+  commit(releases, 'v1.1');
+  git(releases, 'tag', 'v1.1');
+  git(releases, 'checkout', '-q', 'v1', '--', 'template');
+  commit(releases, 'v1.2');
+  git(releases, 'tag', 'v1.2');
+  const service = join(out, 'service-before-the-build-config');
+  copier('copy', '--vcs-ref', 'v1.1', ...AGENTIC_ANSWERS, ...REACT_ANSWERS, releases, service);
+  writeFiles(service, { ...APP, ...BUILT });
+  git(service, 'init', '-q');
+  await t.test(
+    "an update brings the build's plugins to the tests of a project in the seeded form, with no edit of its own",
+    () => {
+      const before = testsPassWith(service, project);
+      updateWithoutConflict(service, 'v1.2');
+      assert.deepEqual([before, testsPassWith(service, project)], [false, true]);
+    },
+  );
+}
+
+// Runs Vitest in the service with the project's dependencies, which make test would install again.
+// The link is gone during an update, whose check for conflicts would read it as a file.
+function testsPassWith(service, project) {
+  const dependencies = join(service, 'node_modules');
+  symlinkSync(join(project, 'node_modules'), dependencies);
+  try {
+    return outcome(join(dependencies, '.bin/vitest'), ['run'], { cwd: service }).ok;
+  } finally {
+    rmSync(dependencies);
+  }
 }
 
 // Copier updates only a clean tree.

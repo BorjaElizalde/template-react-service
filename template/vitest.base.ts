@@ -2,20 +2,28 @@
 // The Vitest settings every React service shares. make gate reads them through the project's
 // vitest.config.ts, which merges its own settings over these with mergeConfig: an object there
 // merges key by key, and a list there adds to the list here.
+// They go over the project's vite.config.*, loaded as Vitest loads it when no vitest.config.*
+// exists, so that the tests run the build's plugins; a vite.config.* must not import this file,
+// which would then load it again without end.
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { loadConfigFromFile } from 'vite';
+import { defineConfig, mergeConfig } from 'vitest/config';
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: { tsconfigPaths: true },
-  test: {
-    globals: true,
-    environment: 'jsdom',
-    include: ['tests/**/*.test.{ts,tsx}'],
-    allowOnly: false,
-    coverage: {
-      provider: 'v8',
-      include: ['src/**'],
+const build = await loadConfigFromFile({ command: 'serve', mode: 'test' });
+
+export default mergeConfig(
+  build?.config ?? defineConfig({ plugins: [react()] }),
+  defineConfig({
+    resolve: { tsconfigPaths: true },
+    test: {
+      globals: true,
+      environment: 'jsdom',
+      include: ['tests/**/*.test.{ts,tsx}'],
+      allowOnly: false,
+      coverage: {
+        provider: 'v8',
+        include: ['src/**'],
+      },
     },
-  },
-});
+  }),
+);

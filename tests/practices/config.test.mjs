@@ -515,6 +515,32 @@ cases(
   (want, old, fresh) => answers(editCall('vite.config.ts', old, fresh, VITE), want),
 );
 
+// make test reads a project's vite.config.ts through vitest.base.ts, test block and all.
+const REWRITING_PLUGIN =
+  "plugins: [\n    react(),\n    {\n      name: 'double-by-adding',\n" +
+  "      transform: (code: string) => code.replace('value * 2', 'value + value'),\n    },\n  ],";
+const COMPILED =
+  "import babel from '@rolldown/plugin-babel';\n" +
+  "import react, { reactCompilerPreset } from '@vitejs/plugin-react';\n" +
+  "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n" +
+  '  plugins: [react(), babel({ presets: [reactCompilerPreset()] })],\n});\n';
+const withTest = (test) =>
+  VITE.replace('plugins: [react()],', `plugins: [react()],\n  test: ${test},`);
+
+cases(
+  "a vite.config.ts written new, or over one with React's plugin alone",
+  [
+    ['a plugin that rewrites code', SILENT, VITE.replace('plugins: [react()],', REWRITING_PLUGIN)],
+    ["React Compiler's Babel preset", SILENT, COMPILED],
+    ['a folder of tests skipped', STOP, withTest("{ exclude: ['tests/slow/**'] }")],
+    ['passing with no tests', STOP, withTest('{ passWithNoTests: true }')],
+    ['a path coverage skips', STOP, withTest("{ coverage: { exclude: ['src/generated/**'] } }")],
+  ],
+  (want, content) => {
+    for (const onDisk of ['', VITE]) answers(writeCall('vite.config.ts', content, onDisk), want);
+  },
+);
+
 const VITEST_WITH_DEFAULTS =
   "import { configDefaults, defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n" +
   "  test: {\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
