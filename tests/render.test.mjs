@@ -349,7 +349,9 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateAcrossReleases(t, out, agentic, versions, project);
   await checkTheRenderedHarness(t, project);
   await checkANewProjectsGate(t, project);
+  await checkTheGateActionsSteps(t, project);
   await checkTheVulnerabilityWarning(t, out, project);
+  await checkAPackageFromAPrivateRegistry(t, out, project);
   await checkTheFormatHook(t, out, project);
   await checkThePracticesGuard(t, out, project);
   await checkMakeClaude(t, out, project);
@@ -556,6 +558,28 @@ async function checkANewProjectsGate(t, project) {
   );
 }
 
+// The target that the Gate action's install step makes, with the job's token in NODE_AUTH_TOKEN.
+const INSTALLED = 'node_modules/.package-lock.json';
+
+// The Gate action's two steps, as they run on a fresh checkout. Without -s, make prints each
+// command it runs.
+async function checkTheGateActionsSteps(t, project) {
+  await t.test(
+    'in a project with no .npmrc, the install step installs with NODE_AUTH_TOKEN set, and make gate does not install again',
+    () => {
+      assert.ok(!existsSync(join(project, '.npmrc')));
+      rmSync(join(project, 'node_modules'), { recursive: true, force: true });
+      const withToken = { ...process.env, NODE_AUTH_TOKEN: 'a-job-token' };
+      const install = outcome('make', ['-C', project, INSTALLED], { env: withToken });
+      assert.ok(install.ok, install.output);
+      assert.ok(install.output.split('\n').includes('npm ci'), install.output);
+      const gate = outcome('make', ['-C', project, 'gate']);
+      assert.ok(gate.ok, gate.output);
+      assert.ok(!gate.output.split('\n').includes('npm ci'), gate.output);
+    },
+  );
+}
+
 const FOUND =
   'npm audit found 2 vulnerabilities (1 moderate, 1 high): run npm audit for the detail';
 const FOUND_NONE = 'npm audit found 0 vulnerabilities';
@@ -614,6 +638,88 @@ async function checkTheVulnerabilityWarning(t, out, project) {
   } finally {
     stub.kill();
   }
+}
+
+const PRIVATE_PACKAGE = { name: '@example/greeting', version: '1.0.0' };
+
+// A stub of a private registry, which serves the package only with its token, as GitHub Packages
+// serves a private package only with a token that may read it.
+async function checkAPackageFromAPrivateRegistry(t, out, project) {
+  const token = randomBytes(16).toString('hex');
+  const { name, version } = PRIVATE_PACKAGE;
+  const registryArgs = [token, name, version, packed(out, PRIVATE_PACKAGE)];
+  const stub = spawn(process.execPath, [join(ROOT, 'tests/private-registry.mjs'), ...registryArgs]);
+  try {
+    const [port] = await once(stub.stdout, 'data');
+    const registry = `http://127.0.0.1:${String(port).trim()}/`;
+    const consumer = projectWithAPrivatePackage(out, project, registry);
+    run('npm', ['install', '--package-lock-only'], {
+      cwd: consumer,
+      env: npmEnv(out, { NODE_AUTH_TOKEN: token }),
+    });
+    await t.test(
+      "the Gate action's install, with the token in NODE_AUTH_TOKEN, installs a package that .npmrc maps to a private registry",
+      () => {
+        const { ok, output } = freshInstall(consumer, npmEnv(out, { NODE_AUTH_TOKEN: token }));
+        assert.ok(ok, output);
+        assert.ok(existsSync(join(consumer, 'node_modules', name, 'package.json')));
+      },
+    );
+    await t.test(
+      'without NODE_AUTH_TOKEN, the install fails with a 401 from the registry it names',
+      () => {
+        const { ok, output } = freshInstall(consumer, npmEnv(out, {}));
+        assert.ok(!ok, output);
+        assert.ok(output.includes(`npm error 401 Unauthorized - GET ${registry}`), output);
+      },
+    );
+  } finally {
+    stub.kill();
+  }
+}
+
+// npm pack writes the tarball and prints its name.
+function packed(out, { name, version }) {
+  const source = join(out, 'private-package');
+  writeFiles(source, {
+    'package.json': JSON.stringify({ name, version, main: 'index.js' }),
+    'index.js': "module.exports = 'hello';\n",
+  });
+  const tarball = run('npm', ['pack', '--silent', '--pack-destination', out], { cwd: source });
+  return join(out, tarball.trim());
+}
+
+// The rendered project's make files, a manifest that depends on the private package alone, and the
+// .npmrc lines the README gives for GitHub Packages, with the stub's address in its place.
+function projectWithAPrivatePackage(out, project, registry) {
+  const consumer = join(out, 'private-consumer');
+  for (const file of ['Makefile', 'react.mk', '.claude/agentic.mk']) {
+    cpSync(join(project, file), join(consumer, file));
+  }
+  const dependencies = { [PRIVATE_PACKAGE.name]: PRIVATE_PACKAGE.version };
+  const tokenLine = `${registry.replace(/^http:/, '')}:_authToken=\${NODE_AUTH_TOKEN}`;
+  writeFiles(consumer, {
+    'package.json': JSON.stringify({ name: 'private-consumer', private: true, dependencies }),
+    '.npmrc': `@example:registry=${registry}\n${tokenLine}\n`,
+  });
+  return consumer;
+}
+
+// An empty npm cache, since npm takes a cached tarball by its integrity without asking the registry,
+// and a default registry that refuses, so that the install reaches the stub alone.
+function npmEnv(out, variables) {
+  const env = {
+    ...process.env,
+    npm_config_registry: 'http://127.0.0.1:9/',
+    npm_config_cache: mkdtempSync(join(out, 'npm-cache-')),
+  };
+  delete env.NODE_AUTH_TOKEN;
+  return { ...env, ...variables };
+}
+
+function freshInstall(consumer, env) {
+  rmSync(join(consumer, 'node_modules'), { recursive: true, force: true });
+  return outcome('make', ['-s', '-C', consumer, INSTALLED], { env });
 }
 
 async function checkTheFormatHook(t, out, project) {
