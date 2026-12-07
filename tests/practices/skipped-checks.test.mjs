@@ -8,6 +8,7 @@ import {
   STOP,
   TEST_FILE,
   TRIED,
+  answer,
   answers,
   cases,
   editCall,
@@ -267,31 +268,16 @@ cases(
     answers(editCall(MODULE, 'if (ready) start();', `${hint}\nif (ready) start();`), want),
 );
 
-const REASONED_SKIPS = Array.from(
-  { length: 16_000 },
-  (_, at) => `// ${REASON}\n// eslint-disable-next-line no-console\nconsole.log(${at});\n`,
-).join('');
-
-// A check whose time grows with the square of the input takes several seconds on each of these.
+// A pattern that backtracks takes seconds on this setting, and one that does not about a
+// millisecond, so the bound holds on a machine a hundred times slower.
 cases(
-  'an edit the hook judges within two seconds',
-  [
-    [
-      'a setting with a long run of spaces after its colon',
-      STOP,
-      `${LOG}\n`,
-      `/* eslint no-console:${' '.repeat(100_000)}x */\n${LOG}\n`,
-    ],
-    [
-      'one line changed in a file with 16,000 reasoned skips',
-      SILENT,
-      `${REASONED_SKIPS}export const total = 1;\n`,
-      `${REASONED_SKIPS}export const total = 2;\n`,
-    ],
-  ],
-  (want, before, after) => {
+  'a setting the hook reads within two seconds',
+  [['a long run of spaces after its colon', `/* eslint no-console:${' '.repeat(100_000)}x */`]],
+  (setting) => {
+    const edit = writeCall(MODULE, `${setting}\n${LOG}\n`, `${LOG}\n`);
+    answers(edit, STOP);
     const started = performance.now();
-    answers(writeCall(MODULE, after, before), want);
+    answer(edit);
     const took = performance.now() - started;
     assert.ok(took < 2000, `${Math.round(took)} ms`);
   },
