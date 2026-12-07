@@ -28,7 +28,13 @@ const ROOT = resolve(import.meta.dirname, '..');
 const ANSWERS = '.copier-answers.react-service.yaml';
 const AGENTIC_ANSWERS = ['--data', 'issues_repo=acme/tasks', '--data', 'worktree_root=../trees'];
 const REACT_ANSWERS = ['--data', 'package_name=web-app'];
-const TEMPLATE_BASES = ['react.mk', 'eslint.base.js', 'tsconfig.base.json', 'knip.base.js'];
+const TEMPLATE_BASES = [
+  'react.mk',
+  'eslint.base.js',
+  'tsconfig.base.json',
+  'knip.base.js',
+  'vitest.base.ts',
+];
 
 const APP = {
   'index.html':
@@ -306,6 +312,8 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAProjectWithoutTests(t, out, project);
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
+  await checkAnUpdateThatBringsTheVitestBase(t, out, versions);
+  await checkAnUpdateOfTheVitestBase(t, out, versions, project);
   await checkWhatGitIgnores(t, project);
   await checkAFirstCopyIntoAProject(t, out, versions, project);
   await checkTheAgenticVersion(t);
@@ -459,6 +467,17 @@ async function checkANewProjectsGate(t, project) {
   await t.test('a new project passes make gate', () => {
     assertPasses('make', ['-s', '-C', project, 'gate']);
   });
+  await t.test(
+    "a new project's vitest.config.ts gives the settings of vitest.base.ts, and none of its own",
+    async () => {
+      const [config, base] = await Promise.all(
+        ['vitest.config.ts', 'vitest.base.ts'].map(
+          (file) => import(pathToFileURL(join(project, file))),
+        ),
+      );
+      assert.deepEqual(config.default, base.default);
+    },
+  );
   // A registry out of reach stands for any input outside the commit, such as today's advisories.
   await t.test('once installed, make gate passes with the registry out of reach', () => {
     const offline = { ...process.env, npm_config_registry: 'http://127.0.0.1:9/' };
@@ -894,16 +913,15 @@ async function checkEachLeg(t, project) {
   });
   // The template's tests check its own files, with the versions of the tools it seeds.
   await t.test("lint-check and duplication leave out the template's own files", () => {
-    const settings = join(project, '.jscpd.json');
-    const formatted = readFileSync(settings, 'utf8');
     const twiceInTheTemplate = { 'eslint-rules/copies.js': twice(10) };
-    writeFileSync(settings, JSON.stringify(JSON.parse(formatted)));
-    try {
-      assertMakes(project, 'lint-check');
-      withFiles(project, twiceInTheTemplate, () => assertMakes(project, 'duplication'));
-    } finally {
-      writeFileSync(settings, formatted);
-    }
+    const unformatted = (text) => JSON.stringify(JSON.parse(text));
+    const linted = (text) => `${text}${UNUSED}${UNFORMATTED}`;
+    withChanged(project, '.jscpd.json', unformatted, () =>
+      withChanged(project, 'vitest.base.ts', linted, () => {
+        assertMakes(project, 'lint-check');
+        withFiles(project, twiceInTheTemplate, () => assertMakes(project, 'duplication'));
+      }),
+    );
   });
   await t.test('make lint fixes the format, and what ESLint can fix', () => {
     const content = "import {ReactNode} from 'react';\n\nexport const node: ReactNode = null;\n";
@@ -917,15 +935,20 @@ async function checkEachLeg(t, project) {
   await t.test('make typecheck fails on a type error', () => {
     withFiles(project, { 'src/app/case.ts': wrong }, () => assertFails(project, 'typecheck'));
   });
-  await t.test('make typecheck fails on a type error in vitest.config.ts', () => {
-    const config = join(project, 'vitest.config.ts');
-    const seeded = readFileSync(config, 'utf8');
-    try {
-      writeFileSync(config, seeded.replace('globals: true', "globals: 'yes'"));
-      assertFails(project, 'typecheck');
-    } finally {
-      writeFileSync(config, seeded);
-    }
+  await t.test('make typecheck fails on a type error in vitest.config.ts or vitest.base.ts', () => {
+    const errors = {
+      'vitest.config.ts': ['defineConfig({})', "defineConfig({ test: { globals: 'yes' } })"],
+      'vitest.base.ts': ['globals: true', "globals: 'yes'"],
+    };
+    const passed = Object.entries(errors).filter(([file, [valid, invalid]]) =>
+      withChanged(
+        project,
+        file,
+        (text) => text.replace(valid, invalid),
+        () => outcome('make', ['-s', '-C', project, 'typecheck']).ok,
+      ),
+    );
+    assert.deepEqual(passed, []);
   });
   await t.test(
     'make typecheck fails on a type error in a config file, an end-to-end spec and a second folder',
@@ -965,6 +988,14 @@ async function checkEachLeg(t, project) {
       });
     },
   );
+}
+
+// The config the project's own Vitest resolves.
+async function configVitestResolves(project) {
+  const installed = createRequire(join(project, 'package.json')).resolve('vitest/node');
+  const { resolveConfig } = await import(pathToFileURL(installed));
+  const { vitestConfig } = await resolveConfig({ root: project });
+  return vitestConfig;
 }
 
 // The config the project's own ESLint computes for each file.
@@ -1149,6 +1180,17 @@ async function checkTheCommitHooks(t, project) {
     assert.ok(preCommitWith(project, 'notes/trimmed.txt', 'x\n', ...whitespace));
     assert.ok(!preCommitWith(project, 'notes/spaced.txt', 'x   \n', ...whitespace));
   });
+  await t.test("pre-commit's Prettier leaves the template's own files as written", () => {
+    const prettier = ['--config', 'pre-commit.base.yaml', 'prettier', '--files', 'vitest.base.ts'];
+    withChanged(
+      project,
+      'vitest.base.ts',
+      (text) => `${text}${UNFORMATTED}`,
+      () => {
+        assertPasses('uvx', ['--quiet', 'pre-commit', 'run', ...prettier], { cwd: project });
+      },
+    );
+  });
   // The secrets are made at run time, so this file holds none for a scanner to find.
   const token = `ghp_${randomBytes(18).toString('hex')}`;
   const leaked = `export const TOKEN = '${token}';\n`;
@@ -1265,6 +1307,60 @@ async function checkAnUpdateOfTheTemplateHooks(t, out, versions) {
   );
 }
 
+// v1.1 seeds the Vitest settings as one whole vitest.config.ts, with no vitest.base.ts, as an older
+// release does. v1.2 brings back this tree's files.
+async function checkAnUpdateThatBringsTheVitestBase(t, out, versions) {
+  const releases = join(out, 'releases-before-the-base');
+  git(out, 'clone', '--quiet', `file://${versions}`, releases);
+  git(releases, 'checkout', '-q', '--detach', 'v1');
+  const base = join(releases, 'template/vitest.base.ts');
+  const whole = readFileSync(base, 'utf8').replace(/^(\/\/.*\n)+/, '');
+  rmSync(base);
+  writeFileSync(join(releases, 'template/vitest.config.ts'), whole);
+  commit(releases, 'v1.1');
+  git(releases, 'tag', 'v1.1');
+  git(releases, 'checkout', '-q', 'v1', '--', 'template');
+  commit(releases, 'v1.2');
+  git(releases, 'tag', 'v1.2');
+  const service = join(out, 'service-before-the-base');
+  copier('copy', '--vcs-ref', 'v1.1', ...AGENTIC_ANSWERS, ...REACT_ANSWERS, releases, service);
+  writeFiles(service, APP);
+  git(service, 'init', '-q');
+  await t.test(
+    "an update that brings vitest.base.ts keeps the project's whole vitest.config.ts, and make gate passes",
+    () => {
+      updateWithoutConflict(service, 'v1.2');
+      assert.ok(existsSync(join(service, 'vitest.base.ts')));
+      assert.equal(readFileSync(join(service, 'vitest.config.ts'), 'utf8'), whole);
+      assertMakes(service, 'gate');
+    },
+  );
+}
+
+// v1.1 changes one setting of vitest.base.ts, and nothing else.
+async function checkAnUpdateOfTheVitestBase(t, out, versions, project) {
+  const releases = join(out, 'releases-of-the-base');
+  git(out, 'clone', '--quiet', `file://${versions}`, releases);
+  git(releases, 'checkout', '-q', '--detach', 'v1');
+  const base = join(releases, 'template/vitest.base.ts');
+  const provided = "  test: {\n    provide: { release: 'v1.1' },\n";
+  writeFileSync(base, readFileSync(base, 'utf8').replace('  test: {\n', provided));
+  commit(releases, 'v1.1');
+  git(releases, 'tag', 'v1.1');
+  const service = join(out, 'service-of-the-base');
+  copier('copy', '--vcs-ref', 'v1', ...AGENTIC_ANSWERS, ...REACT_ANSWERS, releases, service);
+  git(service, 'init', '-q');
+  await t.test(
+    "an update that changes a setting of vitest.base.ts brings it to the project's Vitest",
+    async () => {
+      updateWithoutConflict(service, 'v1.1');
+      symlinkSync(join(project, 'node_modules'), join(service, 'node_modules'));
+      const config = await configVitestResolves(service);
+      assert.deepEqual(config.provide, { release: 'v1.1' });
+    },
+  );
+}
+
 // Copier updates only a clean tree.
 function updateWithoutConflict(service, release) {
   commit(service, `before ${release}`);
@@ -1318,6 +1414,15 @@ const MERGED_KNIP =
   "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
   "  ignore: [...base.ignore, 'src/generated/**'],\n" +
   "  ignoreDependencies: [...base.ignoreDependencies, 'sharp'],\n};\n";
+const OWN_VITEST =
+  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n" +
+  "    environment: 'jsdom',\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
+  "    setupFiles: ['tests/setup.ts'],\n    coverage: { provider: 'v8', include: ['src/**'] },\n" +
+  '  },\n});\n';
+const OWN_VITEST_SETTINGS = "defineConfig({ test: { setupFiles: ['tests/setup.ts'] } })";
+const MERGED_VITEST =
+  "import { defineConfig, mergeConfig } from 'vitest/config';\n\n" +
+  `import base from './vitest.base.ts';\n\nexport default mergeConfig(base, ${OWN_VITEST_SETTINGS});\n`;
 const OWN_MAKEFILE =
   'lint:\n\tnpx eslint src\n\ntest:\n\tnpx vitest run\n\ngate: lint test\n\nrun:\n\t@echo run\n';
 const MERGED_MAKEFILE = 'include react.mk\n\nrun:\n\t@echo run\n';
@@ -1333,7 +1438,7 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
     'eslint.config.js': OWN_ESLINT,
     'knip.js': 'export default {};\n',
     'knip.json': OWN_KNIP,
-    'vitest.config.ts': 'export default {};\n',
+    'vitest.config.ts': OWN_VITEST,
   };
   const replaced = '.claude/rules/testing.md';
   writeFiles(existing, { ...own, [replaced]: "# Testing\n\nThe project's own rule.\n" });
@@ -1371,6 +1476,7 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
       'eslint.config.js': MERGED_ESLINT,
       'tsconfig.json': MERGED_TSCONFIG,
       'knip.js': MERGED_KNIP,
+      'vitest.config.ts': MERGED_VITEST,
       Makefile: MERGED_MAKEFILE,
     };
     const decisions = Object.entries(merged).map(([file, content]) => [
@@ -1381,10 +1487,13 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
       'eslint.config.js': 'none',
       'tsconfig.json': 'none',
       'knip.js': 'none',
+      'vitest.config.ts': 'none',
       Makefile: 'none',
     });
     const dropped = MERGED_ESLINT.replace("      'no-alert': 'error',\n", '');
     assert.equal(decisionOnAWrite(existing, 'eslint.config.js', dropped), 'deny');
+    const withoutTheBase = `import { defineConfig } from 'vitest/config';\n\nexport default ${OWN_VITEST_SETTINGS};\n`;
+    assert.equal(decisionOnAWrite(existing, 'vitest.config.ts', withoutTheBase), 'deny');
     const skipped = `${MERGED_MAKEFILE}\nlint-check:\n\t@echo "lint skipped"\n`;
     assert.equal(decisionOnAWrite(existing, 'Makefile', skipped), 'deny');
   });
@@ -1510,6 +1619,18 @@ function withFiles(project, sources, check) {
   } finally {
     for (const file of Object.keys(sources)) rmSync(join(project, file), { force: true });
     for (const folder of made.sort().reverse()) rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+// Runs `check` while the file holds what `change` makes of its text, then writes the text back.
+function withChanged(project, file, change, check) {
+  const path = join(project, file);
+  const text = readFileSync(path, 'utf8');
+  writeFileSync(path, change(text));
+  try {
+    return check();
+  } finally {
+    writeFileSync(path, text);
   }
 }
 

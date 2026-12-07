@@ -1084,11 +1084,100 @@ cases(
       "'scripts/placement-audit.mjs'",
       "'scripts/placement-audit.mjs', 'src/worker.ts'",
     ],
+    [
+      'vitest.base.ts, the coverage include removed',
+      STOP,
+      'vitest.base.ts',
+      "      include: ['src/**'],\n",
+      '',
+    ],
+    [
+      'vitest.base.ts, a folder of tests narrowed',
+      STOP,
+      'vitest.base.ts',
+      "'tests/**/*.test.{ts,tsx}'",
+      "'tests/unit/**/*.test.{ts,tsx}'",
+    ],
+    [
+      'vitest.base.ts, passing with no tests',
+      STOP,
+      'vitest.base.ts',
+      '    globals: true,\n',
+      '    globals: true,\n    passWithNoTests: true,\n',
+    ],
+    [
+      'vitest.base.ts, only tests refused',
+      SILENT,
+      'vitest.base.ts',
+      '    globals: true,\n',
+      '    globals: true,\n    allowOnly: false,\n',
+    ],
   ],
   (want, rel, old, fresh) => {
     const file = templateFile(rel);
     assert.ok(file.includes(old), `${rel} holds ${old}`);
     answers(editCall(rel, old, fresh, file), want);
+  },
+);
+
+const SEEDED_VITEST = templateFile('vitest.config.ts');
+// The settings of vitest.base.ts as one whole config, as an older release seeds them.
+const WHOLE_VITEST = templateFile('vitest.base.ts').replace(/^(\/\/.*\n)+/, '');
+const withOwn = (test) =>
+  SEEDED_VITEST.replace('defineConfig({})', `defineConfig({ test: ${test} })`);
+const overBase = (setting) =>
+  "import base from './vitest.base.ts';\n\n" +
+  `export default {\n  ...base,\n  test: { ...base.test, ${setting} },\n};\n`;
+
+cases(
+  'a vitest.config.ts that takes in vitest.base.ts',
+  [
+    ['the seeded file, written new', SILENT, SEEDED_VITEST, ''],
+    ['a whole config rewritten in the seeded form', SILENT, SEEDED_VITEST, WHOLE_VITEST],
+    ['the seeded form rewritten as a whole config', SILENT, WHOLE_VITEST, SEEDED_VITEST],
+    [
+      'a setup file of its own',
+      SILENT,
+      withOwn("{ setupFiles: ['tests/setup.ts'] }"),
+      SEEDED_VITEST,
+    ],
+    [
+      'a folder of tests of its own',
+      SILENT,
+      withOwn("{ include: ['src/**/*.test.ts'] }"),
+      SEEDED_VITEST,
+    ],
+    ['passing with no tests', STOP, withOwn('{ passWithNoTests: true }'), SEEDED_VITEST],
+    ['only tests allowed', STOP, withOwn('{ allowOnly: true }'), SEEDED_VITEST],
+    [
+      'a path coverage skips',
+      STOP,
+      withOwn("{ coverage: { exclude: ['src/generated/**'] } }"),
+      SEEDED_VITEST,
+    ],
+    [
+      'the base dropped',
+      STOP,
+      "import { defineConfig } from 'vitest/config';\n\n" +
+        'export default defineConfig({ test: { globals: true } });\n',
+      SEEDED_VITEST,
+    ],
+    [
+      'the folder of tests replaced',
+      STOP,
+      overBase("include: ['tests/unit/**/*.test.ts']"),
+      SEEDED_VITEST,
+    ],
+    [
+      'the coverage include replaced',
+      STOP,
+      overBase("coverage: { provider: 'v8', include: ['src/app/**'] }"),
+      SEEDED_VITEST,
+    ],
+  ],
+  (want, content, onDisk) => {
+    assert.notEqual(content, onDisk);
+    answers(writeCall('vitest.config.ts', content, onDisk), want);
   },
 );
 
