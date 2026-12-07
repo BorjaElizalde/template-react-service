@@ -264,7 +264,7 @@ const reactService = {
         schema: [],
         messages: {
           banned:
-            "'{{cls}}' bypasses the design system ({{why}}). Use the theme's semantic utilities and tokens — see .claude/rules/design-system.md.",
+            "'{{cls}}' bypasses the design system ({{why}}). Use the theme's semantic utilities and tokens.",
         },
       },
       create(context) {

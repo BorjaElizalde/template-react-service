@@ -20,41 +20,56 @@ const JAVASCRIPT = '**/*.{js,jsx,mjs,cjs}';
 const APP = '{src,tests}/**';
 
 const LOCALE = '/^[a-z]{2}(-[A-Z]{2})?$/';
-const TO_LOCALE_STRING = '/^toLocale(Date|Time)?String$/';
+const WRITTEN_LOCALE = `:matches(Literal[value=${LOCALE}], TemplateElement[value.cooked=${LOCALE}])`;
+// A call takes its locales as its first argument: a locale written there, or inside it, as in a
+// list or a fallback, is hardcoded. An option after it may hold the same letters.
+const LOCALES = `> :first-child:matches(${WRITTEN_LOCALE}, :has(${WRITTEN_LOCALE}))`;
+const TO_LOCALE_STRING = 'CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]';
+const INTL_CALL =
+  ":matches(NewExpression, CallExpression):matches([callee.object.name='Intl'], [callee.object.object.name='Intl'])";
+const COMPONENT_TYPE = '/^(FC|FunctionComponent)$/';
+const NOT_A_COMPONENT_TYPE =
+  'Type a component as a function declaration with typed props, not as FC or FunctionComponent (the TypeScript conventions in .claude/rules/).';
+const NOT_RELATIVE =
+  'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.';
 
 export const restrictedSyntax = [
   {
-    selector: `CallExpression[callee.property.name=${TO_LOCALE_STRING}] Literal[value=${LOCALE}]`,
+    selector: `${TO_LOCALE_STRING} ${LOCALES}`,
     message:
       "Hardcoded locale in a toLocale* call. Pass the user's locale to the shared formatters in @shared/utils/formatters.",
   },
   {
-    selector: `NewExpression[callee.object.name='Intl'] Literal[value=${LOCALE}]`,
+    selector: `${INTL_CALL} ${LOCALES}`,
     message:
-      'Hardcoded locale in an Intl constructor. Only the shared formatters in @shared/utils/formatters call Intl, and they take the locale as an argument.',
+      "Hardcoded locale in an Intl call. Format through the shared formatters in @shared/utils/formatters, and pass them the user's locale.",
   },
   {
-    selector: `CallExpression[callee.object.name='Intl'] Literal[value=${LOCALE}]`,
-    message:
-      'Hardcoded locale in an Intl call. Only the shared formatters in @shared/utils/formatters call Intl, and they take the locale as an argument.',
-  },
-  {
-    selector: `CallExpression[callee.property.name=${TO_LOCALE_STRING}][arguments.length=0]`,
+    selector: `${TO_LOCALE_STRING}[arguments.length=0]`,
     message:
       "A toLocale* call with no locale takes the browser's, not the user's. Pass the user's locale to the shared formatters in @shared/utils/formatters.",
   },
+  // A ban of the import by no-restricted-imports would also report `import * as React`.
   {
-    selector: "TSTypeReference[typeName.left.name='React'][typeName.right.name='FC']",
-    message:
-      'Type components as function declarations with typed props, not React.FC (the TypeScript conventions in .claude/rules/).',
+    selector: `ImportDeclaration[source.value='react'] > ImportSpecifier[imported.name=${COMPONENT_TYPE}]`,
+    message: NOT_A_COMPONENT_TYPE,
+  },
+  {
+    selector: `TSTypeReference[typeName.left.name='React'][typeName.right.name=${COMPONENT_TYPE}]`,
+    message: NOT_A_COMPONENT_TYPE,
   },
   {
     selector: 'JSXOpeningElement[name.name=/^h[1-3]$/]',
     message: 'Use <Heading level={1|2|3}> from @shared/components/Heading, not a raw h1/h2/h3.',
   },
   {
-    selector: "Property[key.name='cacheTime']",
-    message: 'TanStack Query v5 renamed cacheTime to gcTime.',
+    selector: "Property:matches([key.name='cacheTime'], [key.value='cacheTime'])",
+    message: 'Use gcTime: TanStack Query v5 renamed cacheTime to gcTime.',
+  },
+  // no-restricted-imports reads only a static import.
+  {
+    selector: 'ImportExpression[source.value=/^\\.{1,2}(\\/|$)/]',
+    message: NOT_RELATIVE,
   },
 ];
 
@@ -68,21 +83,8 @@ export const restrictedProperties = [
 ];
 
 export const restrictedImports = {
-  paths: [
-    {
-      name: 'react',
-      importNames: ['FC'],
-      message:
-        'Type components as function declarations with typed props, not FC (the TypeScript conventions in .claude/rules/).',
-    },
-  ],
-  patterns: [
-    {
-      group: ['../*', './*'],
-      message:
-        'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.',
-    },
-  ],
+  paths: [],
+  patterns: [{ group: ['.', '..', './*', '../*'], message: NOT_RELATIVE }],
 };
 
 export default [
@@ -158,7 +160,10 @@ export default [
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
 
       // Both plugins implement these checks. react-hooks owns them, so each violation has one
-      // report and one rule id.
+      // report and one rule id. @eslint-react/no-nested-component-definitions and
+      // react-hooks/static-components both stay on, since each reports a nested component that
+      // the other misses: one passed as a prop, and one that a call returns. A component defined
+      // in a component and rendered there gets a report from each.
       '@eslint-react/exhaustive-deps': 'off',
       '@eslint-react/rules-of-hooks': 'off',
       '@eslint-react/set-state-in-render': 'off',
@@ -168,7 +173,11 @@ export default [
       '@eslint-react/use-memo': 'off',
       '@eslint-react/purity': 'off',
       '@eslint-react/static-components': 'off',
-      '@eslint-react/no-nested-component-definitions': 'off',
+      // react-hooks ships this rule only in its experimental recommended-latest preset. It reports
+      // a useMemo callback that returns nothing and a result left unused, as
+      // @eslint-react/use-memo does, whereas that rule misses a callback passed by name, which
+      // react-hooks/use-memo reports.
+      'react-hooks/void-use-memo': 'error',
 
       '@typescript-eslint/prefer-nullish-coalescing': 'error',
       '@typescript-eslint/prefer-optional-chain': 'error',
