@@ -17,9 +17,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ANSWERS = '.copier-answers.react-service.yaml';
@@ -58,14 +60,49 @@ const LINT_VIOLATIONS = {
     "import { double } from './double';\n\nexport const four = double(2);\n",
   ],
   'src/app/shout.ts': ['no-console', LOGS],
-  'src/app/Typed.tsx': [
+  'src/app/here.ts': [
     'no-restricted-imports',
+    "import here from '.';\n\nexport const value = here;\n",
+  ],
+  'src/app/up.ts': ['no-restricted-imports', "import up from '..';\n\nexport const value = up;\n"],
+  'src/app/Lazy.tsx': [
+    'no-restricted-syntax',
+    "import { lazy } from 'react';\n\nexport const Lazy = lazy(() => import('./Typed'));\n",
+  ],
+  'src/app/Typed.tsx': [
+    'no-restricted-syntax',
     "import type { FC } from 'react';\n\nexport const Typed: FC = () => null;\n",
+  ],
+  'src/app/Named.tsx': [
+    'no-restricted-syntax',
+    "import type { FunctionComponent } from 'react';\n\n" +
+      'export const Named: FunctionComponent = () => null;\n',
+  ],
+  'src/app/Qualified.tsx': [
+    'no-restricted-syntax',
+    "import type * as React from 'react';\n\n" +
+      'export const Qualified: React.FunctionComponent = () => null;\n',
   ],
   'src/app/Title.tsx': ['no-restricted-syntax', component('Title', '<h1 />')],
   'src/app/when.ts': [
     'no-restricted-syntax',
     'export const when = (date: Date) => date.toLocaleDateString();\n',
+  ],
+  'src/app/day.ts': [
+    'no-restricted-syntax',
+    'export const day = (date: Date) => date.toLocaleDateString(`en-US`);\n',
+  ],
+  'src/app/supported.ts': [
+    'no-restricted-syntax',
+    "export const supported = Intl.NumberFormat.supportedLocalesOf('en');\n",
+  ],
+  'src/app/cache.ts': ['no-restricted-syntax', "export const cache = { 'cacheTime': 1000 };\n"],
+  'src/app/Page.tsx': [
+    '@eslint-react/no-nested-component-definitions',
+    "import type { ComponentType } from 'react';\n\n" +
+      'function List({ Row }: { Row: ComponentType }) {\n  return <Row />;\n}\n\n' +
+      'export function Page() {\n  function Row() {\n    return <li />;\n  }\n' +
+      '  return <List Row={Row} />;\n}\n',
   ],
   'src/app/loose.ts': [
     '@typescript-eslint/no-explicit-any',
@@ -95,6 +132,96 @@ const LINT_VIOLATIONS = {
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
 };
+// Correct lines that look like what a ban of eslint.base.js names, which ESLint must pass.
+const BAN_LOOKALIKES = {
+  'src/app/context.ts':
+    "import * as React from 'react';\n\nexport const Context = React.createContext(0);\n",
+  'src/app/digits.ts':
+    "export const digits = new Intl.NumberFormat(undefined, { numberingSystem: 'ar' });\n",
+};
+// Each React rule that eslint.base.js turns off as a duplicate, with a file it reports and the
+// rule that reports that file in its place.
+const DUPLICATES = {
+  'src/app/PageTitle.tsx': [
+    '@eslint-react/exhaustive-deps',
+    'react-hooks/exhaustive-deps',
+    "import { useEffect } from 'react';\n\n" +
+      'export function PageTitle({ title }: { title: string }) {\n' +
+      '  useEffect(() => {\n    document.title = title;\n  }, []);\n  return null;\n}\n',
+  ],
+  'src/app/Toggle.tsx': [
+    '@eslint-react/rules-of-hooks',
+    'react-hooks/rules-of-hooks',
+    "import { useState } from 'react';\n\n" +
+      'export function Toggle({ on }: { on: boolean }) {\n  if (on) {\n' +
+      '    const [count, setCount] = useState(0);\n' +
+      '    return <button onClick={() => setCount(count + 1)}>{count}</button>;\n' +
+      '  }\n  return null;\n}\n',
+  ],
+  'src/app/Counter.tsx': [
+    '@eslint-react/set-state-in-render',
+    'react-hooks/set-state-in-render',
+    "import { useState } from 'react';\n\n" +
+      'export function Counter() {\n  const [count, setCount] = useState(0);\n' +
+      '  setCount(count + 1);\n  return <p>{count}</p>;\n}\n',
+  ],
+  'src/app/Loaded.tsx': [
+    '@eslint-react/set-state-in-effect',
+    'react-hooks/set-state-in-effect',
+    "import { useEffect, useState } from 'react';\n\n" +
+      'export function Loaded() {\n  const [ready, setReady] = useState(false);\n' +
+      '  useEffect(() => {\n    setReady(true);\n  }, []);\n  return <p>{String(ready)}</p>;\n}\n',
+  ],
+  'src/app/Safe.tsx': [
+    '@eslint-react/error-boundaries',
+    'react-hooks/error-boundaries',
+    'function Child({ label }: { label: string }) {\n  return <p>{label}</p>;\n}\n\n' +
+      'export function Safe({ label }: { label: string }) {\n  try {\n' +
+      '    return <Child label={label.trim()} />;\n  } catch {\n    return null;\n  }\n}\n',
+  ],
+  'src/app/Evaluated.tsx': [
+    '@eslint-react/unsupported-syntax',
+    'react-hooks/unsupported-syntax',
+    component('Evaluated', '<p>{String(eval("1"))}</p>'),
+  ],
+  'src/app/Total.tsx': [
+    '@eslint-react/use-memo',
+    'react-hooks/void-use-memo',
+    "import { useMemo } from 'react';\n\n" +
+      'export function Total({ items }: { items: number[] }) {\n' +
+      '  const total = useMemo(() => {\n    items.reduce((sum, item) => sum + item, 0);\n' +
+      '  }, [items]);\n  return <p>{String(total)}</p>;\n}\n',
+  ],
+  'src/app/Count.tsx': [
+    '@eslint-react/use-memo',
+    'react-hooks/void-use-memo',
+    "import { useMemo } from 'react';\n\n" +
+      'export function Count({ items }: { items: number[] }) {\n' +
+      '  useMemo(() => items.length, [items]);\n  return <p>{items.length}</p>;\n}\n',
+  ],
+  'src/app/Stamp.tsx': [
+    '@eslint-react/purity',
+    'react-hooks/purity',
+    component('Stamp', '<p>{Date.now()}</p>'),
+  ],
+  'src/app/Shell.tsx': [
+    '@eslint-react/static-components',
+    'react-hooks/static-components',
+    'function makeBox() {\n  return function Box() {\n    return <div />;\n  };\n}\n\n' +
+      'export function Shell() {\n  const Box = makeBox();\n  return <Box />;\n}\n',
+  ],
+};
+// A file of each kind that eslint.base.js has an entry for.
+const LINTED_KINDS = [
+  'tools/case.ts',
+  'tools/case.js',
+  'src/app/Case.tsx',
+  'src/app/case.js',
+  'src/shared/utils/logger.ts',
+  'src/app/routes.tsx',
+  'tests/setup.ts',
+  'tests/app/case.test.tsx',
+];
 // A script of each module extension, in each place a project keeps one. Each holds one unused
 // name, and must report it and nothing else.
 const UNUSED = 'const unused = 1;\n';
@@ -612,6 +739,56 @@ async function checkEachLeg(t, project) {
         assert.ok(reported[file]?.includes(rule), `${file}: ${reported[file]}, not ${rule}`);
     }
   });
+  await t.test('ESLint passes the correct lines that look like what a ban names', () => {
+    const reported = withFiles(project, BAN_LOOKALIKES, () => rulesESLintReports(project, 'src'));
+    assert.deepEqual(
+      Object.keys(BAN_LOOKALIKES).map((file) => [file, reported[file]]),
+      Object.keys(BAN_LOOKALIKES).map((file) => [file, []]),
+    );
+  });
+  await t.test(
+    'each React rule the base turns off has a file that the rule in its place reports',
+    async () => {
+      const [config] = await configsESLintComputes(project, ['src/app/Case.tsx']);
+      const off = Object.entries(config.rules)
+        .filter(([rule, [level]]) => level === 0 && /^(@eslint-react|react-hooks)\//.test(rule))
+        .map(([rule]) => rule);
+      const duplicated = new Set(Object.values(DUPLICATES).map(([rule]) => rule));
+      assert.deepEqual(off.sort(), [...duplicated].sort());
+      const sources = Object.fromEntries(
+        Object.entries(DUPLICATES).map(([file, [, , content]]) => [file, content]),
+      );
+      const turnedOn = JSON.stringify(Object.fromEntries(off.map((rule) => [rule, 'error'])));
+      const reported = withFiles(project, sources, () =>
+        rulesESLintReports(project, '--rule', turnedOn, 'src'),
+      );
+      for (const [file, [rule, inItsPlace]] of Object.entries(DUPLICATES)) {
+        const both = [rule, inItsPlace].every((each) => reported[file]?.includes(each));
+        assert.ok(both, `${file}: ${reported[file]}, not ${rule} and ${inItsPlace}`);
+      }
+    },
+  );
+  // ESLint stops on an unknown rule that is on, and says nothing of one that is off.
+  await t.test(
+    'each rule id of the base names a rule of its plugin, and none is deprecated',
+    async () => {
+      const configs = await configsESLintComputes(project, LINTED_KINDS);
+      const checked = new Set(configs.flatMap((config) => Object.keys(config.rules)));
+      const { default: base } = await import(pathToFileURL(join(project, 'eslint.base.js')));
+      const set = base.flatMap((entry) => Object.keys(entry.rules ?? {}));
+      assert.deepEqual(
+        set.filter((id) => !checked.has(id)),
+        [],
+      );
+      const stale = configs.flatMap((config) =>
+        Object.keys(config.rules).filter((id) => {
+          const rule = ruleOf(config.plugins, id);
+          return !rule || rule.meta?.deprecated;
+        }),
+      );
+      assert.deepEqual([...new Set(stale)], []);
+    },
+  );
   // A file that ESLint cannot parse reports a null rule id, and a file it skips is missing.
   await t.test('ESLint reads a script of any module extension, wherever it sits', () => {
     const reported = withFiles(project, SCRIPTS, () => rulesESLintReports(project, '.'));
@@ -743,8 +920,24 @@ async function checkEachLeg(t, project) {
   );
 }
 
-function rulesESLintReports(project, ...paths) {
-  const eslint = spawnSync('node_modules/.bin/eslint', ['--format', 'json', ...paths], {
+// The config the project's own ESLint computes for each file.
+async function configsESLintComputes(project, files) {
+  const installed = createRequire(join(project, 'package.json')).resolve('eslint');
+  const { ESLint } = await import(pathToFileURL(installed));
+  const eslint = new ESLint({ cwd: project });
+  return Promise.all(files.map((file) => eslint.calculateConfigForFile(file)));
+}
+
+// The rule an id names, split as ESLint splits it: a core rule's plugin is `@`, and a scoped
+// plugin's name runs to the last slash. The core plugin lists no rules, and gives each by its id.
+function ruleOf(plugins, id) {
+  const slash = id.startsWith('@') ? id.lastIndexOf('/') : id.indexOf('/');
+  if (slash < 0) return plugins['@'].rules[id];
+  return plugins[id.slice(0, slash)]?.rules?.[id.slice(slash + 1)];
+}
+
+function rulesESLintReports(project, ...args) {
+  const eslint = spawnSync('node_modules/.bin/eslint', ['--format', 'json', ...args], {
     cwd: project,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

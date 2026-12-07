@@ -43,7 +43,7 @@ paths:
 - A feature owns the code that only it uses. Code with two or more consumers moves to `@shared`,
   where each feature counts as one consumer and the composition root as one
 - Placement runs both ways: when a change leaves a `@shared` file with one consumer, that change
-  moves the file to the consumer. `make placement`, a part of `make gate`, checks the whole graph
+  moves the file to the consumer. `make placement` checks the whole graph
 - `src/app` is the composition root: `App.tsx`, `routes.tsx`, and the chrome and boot modules
   that only they and `src/main.tsx` use. It imports any feature and `@shared`, and nothing imports
   `@app` back
