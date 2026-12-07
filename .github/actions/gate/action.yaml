@@ -1,12 +1,7 @@
 name: Gate
-description: Install Node and uv, which the tests and the projects they render need, then run make gate.
+description: Install uv, which the tests need to render projects, then run the Gate action that every project gets.
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-      with:
-        node-version-file: package.json
-        cache: npm
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-    - run: make gate
-      shell: bash
+    - uses: ./template/.github/actions/gate
