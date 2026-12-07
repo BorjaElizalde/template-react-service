@@ -56,8 +56,9 @@ lint-check: ## Check ESLint's rules and the format, and change no file.
 formatted-files:
 	@$(HELD) $(FORMATTED) --
 
-typecheck: ## Check the types with tsc.
-	$(BIN)/tsc --noEmit
+# --force: tsc --build passes a program it checked before, though a dependency's types changed.
+typecheck: ## Check the types of tsconfig.json and of each tsconfig it references, with tsc.
+	$(BIN)/tsc --build --force --noEmit
 
 dead-code: ## Fail on a file, an export or a dependency that nothing uses, with knip.
 	$(BIN)/knip

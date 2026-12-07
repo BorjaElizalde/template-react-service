@@ -97,7 +97,10 @@ Then merge by hand, in three parts. `make claude` and `make gate` run once the `
 - **The files the template writes once**: merge the template's copy into each one the copy kept,
   from `template/` at the release's tag, where `package.json` is `package.json.jinja`. The
   `Makefile` gets `include react.mk`, and `package.json` each package of the template's
-  `devDependencies`, such as `jscpd`, since `make gate` runs them.
+  `devDependencies`, such as `jscpd`, since `make gate` runs them. The `.gitignore` gets
+  `*.tsbuildinfo`, since `make typecheck` writes these files. A `tsconfig.json` that holds only
+  `references` keeps only them, and each tsconfig it references extends `tsconfig.base.json`
+  instead, since `make typecheck` fails a tsconfig that has both files of its own and `references`.
 - **The replaced files**: put what the project still needs from each, as `git diff` shows it, in
   the project's own files, as [Extend](#extend) says. A rule's text goes in a rule under another
   name, Claude Code settings and hooks in `.claude/settings.project.json`, and a CI job or step in
