@@ -263,11 +263,16 @@ function* testSkips({ file, comments }) {
   }
 }
 
-// A description's place, written with the reason, else the comment lines above.
+// The reason in the description, in the call or the annotation that holds it, or on the comment
+// lines above.
 function testSkipForm(told) {
-  if (told === null) return `${TEST_SKIP_REASON} on the comment lines above it`;
-  const written = told.written.replace('<reason>', TEST_SKIP_REASON);
-  return `${written}, or that reason on the comment lines above it`;
+  const above = 'on the comment lines above it';
+  if (told === null) return `${TEST_SKIP_REASON} ${above}`;
+  const written =
+    told.callee === undefined
+      ? `{ type: '${told.type}', description: '${TEST_SKIP_REASON}' }`
+      : `${told.callee}(<condition>, '${TEST_SKIP_REASON}')`;
+  return `${written}, or that reason ${above}`;
 }
 
 // The reason is in the form in the directive's own words, or on the comment lines above it.

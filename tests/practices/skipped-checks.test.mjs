@@ -479,7 +479,13 @@ cases(
       REMIND,
       playwrightTest(`test.fail(browserName === 'webkit', '${OUTSIDE}');`),
     ],
-    ['test.skip(description)', REMIND, playwrightTest(`test.skip('${OUTSIDE}');`)],
+    [
+      'test.skip(description), which a Vitest file reads as a title',
+      STOP,
+      playwrightTest(`test.skip('${OUTSIDE}');`),
+    ],
+    ['test.info().skip(description)', REMIND, playwrightTest(`test.info().skip('${OUTSIDE}');`)],
+    ['testInfo.fixme(description)', REMIND, playwrightTest(`testInfo.fixme('${OUTSIDE}');`)],
     [
       'testInfo.skip(condition, description)',
       REMIND,
@@ -534,6 +540,31 @@ cases(
       `${PLAYWRIGHT}const { skip } = test;\nskip('${OUTSIDE}', async () => {});`,
     ],
     ['in Vitest', TEST_FILE, `${IMPORTS}it.skip('${OUTSIDE}', () => {});`],
+    ['it.skip with no body', TEST_FILE, `${IMPORTS}it.skip('${OUTSIDE}');`],
+    ['test.skip with no body', TEST_FILE, `${IMPORTS}test.skip('${OUTSIDE}');`],
+    ['describe.skip with no body', TEST_FILE, `${IMPORTS}describe.skip('${OUTSIDE}');`],
+    [
+      'bench.skip with no body',
+      TEST_FILE,
+      `import { bench } from 'vitest';\nbench.skip('${OUTSIDE}');`,
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), STOP),
+);
+
+// A suite, a benchmark or a step takes no description, and a call that registers a test takes its
+// title, so a condition and a reason there are a title and a body to the tool.
+cases(
+  'a condition and a reason where the tool reads no description',
+  [
+    ['describe.skip', TEST_FILE, `${IMPORTS}describe.skip(true, '${OUTSIDE}');`],
+    ['bench.skip', TEST_FILE, `import { bench } from 'vitest';\nbench.skip(true, '${OUTSIDE}');`],
+    ['test.describe.skip', SPEC, `${PLAYWRIGHT}test.describe.skip(true, '${OUTSIDE}');`],
+    [
+      'test.step.skip',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest(`await test.step.skip(true, '${OUTSIDE}');`)}`,
+    ],
   ],
   (rel, content) => answers(writeCall(rel, `${content}\n`), STOP),
 );
@@ -644,8 +675,71 @@ cases(
       `${PLAYWRIGHT}test('adds an order', async () => {\n` +
         '  test.expect(order).toEqual({ only: true });\n});',
     ],
+    [
+      "the fields of an event an imported bus passes, read in a test's body",
+      TEST_FILE,
+      `import { bus } from '../src/bus';\n${IMPORTS}it('filters', () => {\n` +
+        "  bus.on('orders:filter', (filter) => {\n    expect(filter.only && filter.skip).toBe(true);\n  });\n});",
+    ],
   ],
   (rel, content) => answers(writeCall(rel, `${content}\n`), REMIND),
+);
+
+cases(
+  'a skip called on what a method of an import passes, in a test file',
+  [
+    [
+      'an event bus',
+      `import { bus } from '../src/bus';\n${IMPORTS}it('filters', () => {\n` +
+        "  bus.on('orders:filter', (event) => {\n    event.skip();\n  });\n});",
+    ],
+    [
+      'a query of a model the test watches',
+      `import { Order } from '../src/models';\n${IMPORTS}it('pages', async () => {\n` +
+        "  Order.watch().on('change', (change) => {\n    expect(change).toBeDefined();\n  });\n" +
+        '  await Order.find().skip(10);\n});',
+    ],
+  ],
+  (content) => answers(writeCall(TEST_FILE, `${content}\n`), REMIND),
+);
+
+// Application code calls a name with a string and a function too, as a test is registered.
+cases(
+  'application code shaped like a test',
+  [
+    [
+      "a thunk's payload with a skip field",
+      'src/features/orders/ordersSlice.ts',
+      "import { createAsyncThunk } from '@reduxjs/toolkit';\n" +
+        "export const fetchOrders = createAsyncThunk('orders/fetch', async (page) =>\n" +
+        '  api.list({ skip: page.skip, take: page.take }),\n);',
+    ],
+    [
+      "a command handler's skip and only flags",
+      'scripts/seed.mjs',
+      "import yargs from 'yargs';\n" +
+        "yargs(process.argv.slice(2)).command('seed', 'seeds the database', () => {}, async (argv) => {\n" +
+        '  if (argv.skip) return;\n  if (argv.only) console.log(argv.only);\n});',
+    ],
+    [
+      "an event bus callback's only field",
+      'src/features/orders/filters.ts',
+      "import { bus } from '@shared/bus';\nbus.on('orders:filter', (filter) => {\n  render(filter.only);\n});",
+    ],
+    [
+      "a query's skip beside a watch on the same model",
+      'src/features/orders/page.ts',
+      "import { Order } from '@shared/models';\n" +
+        'export const page = (n) => Order.find().skip(n * 10).limit(10);\n' +
+        "Order.watch().on('change', (change) => {\n  console.info(change);\n});",
+    ],
+    [
+      "a stream callback's skip",
+      'src/features/orders/stream.ts',
+      "import { stream } from '@shared/stream';\nstream.subscribe('orders', (ctx) => {\n  ctx.skip();\n});",
+    ],
+  ],
+  (rel, content) => answers(writeCall(rel, `${content}\n`), SILENT),
 );
 
 cases(
@@ -1066,6 +1160,42 @@ cases(
       `${PLAYWRIGHT}test.describe.fixme('orders', () => {});`,
       ABOVE,
       `${PLAYWRIGHT}// ${OUTSIDE}\ntest.describe.fixme('orders', () => {});`,
+    ],
+    [
+      'test.skip(description) in a body',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest(`test.skip('${OUTSIDE}');`)}`,
+      described('test.skip'),
+      `${PLAYWRIGHT}${playwrightTest(`test.skip(true, '${OUTSIDE}');`)}`,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  test.skip();`)}`,
+    ],
+    [
+      'describe.skip with a component as its name',
+      TEST_FILE,
+      `${IMPORTS}describe.skip(OrderList, () => {});`,
+      ABOVE,
+      `${IMPORTS}// ${OUTSIDE}\ndescribe.skip(OrderList, () => {});`,
+    ],
+    [
+      'it.skip with a name from a loop',
+      TEST_FILE,
+      `${IMPORTS}for (const each of cases) {\n  it.skip(each.name, () => {});\n}`,
+      ABOVE,
+      `${IMPORTS}for (const each of cases) {\n  // ${OUTSIDE}\n  it.skip(each.name, () => {});\n}`,
+    ],
+    [
+      'test.describe.skip with no title',
+      SPEC,
+      `${PLAYWRIGHT}test.describe.skip(() => {});`,
+      ABOVE,
+      `${PLAYWRIGHT}// ${OUTSIDE}\ntest.describe.skip(() => {});`,
+    ],
+    [
+      'test.step.skip with a name from a variable',
+      SPEC,
+      `${PLAYWRIGHT}${playwrightTest('await test.step.skip(name, async () => {});')}`,
+      ABOVE,
+      `${PLAYWRIGHT}${playwrightTest(`// ${OUTSIDE}\n  await test.step.skip(name, async () => {});`)}`,
     ],
   ],
   (rel, bare, form, ...filled) => {

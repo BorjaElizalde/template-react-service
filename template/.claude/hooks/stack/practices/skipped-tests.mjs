@@ -27,30 +27,39 @@ const OTHER_RUNNERS = new Map([
 ]);
 // The modules whose exports the reader knows.
 const TOOLS = new Set(['vitest', '@playwright/test']);
+// The names Vitest and Playwright read as test files by default, in any folder.
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const SKIPS = new Set(['skip', 'skipIf', 'runIf', 'todo', 'fails', 'only', 'fixme', 'fail']);
-// The skips whose call takes a description: Playwright's, and Vitest's on a test's context.
+// The skips a test's context has, as methods: Vitest's `skip`, and Playwright's on `testInfo` and
+// a step. Playwright's test runner reads a description in these too.
 const DESCRIBED = new Set(['skip', 'fixme', 'fail']);
+const NO_SKIPS = new Set();
 const OPTIONS = new Set(['skip', 'only', 'todo', 'fails']);
 
 // The roles a name or an expression holds. A test's context is a parameter of a function the file
-// passes to a runner; a skip is one taken by its name from a runner or a context.
+// passes to a runner, or Playwright's `test.info()`; a skip is one taken by its name from a runner
+// or a context.
 const runner = (unit) => ({ runner: unit });
 const NAMESPACE = { namespace: true };
 const context = (unit) => ({ context: unit });
-const skipOf = (unit, name) => ({ skip: name, of: unit });
+const skipFrom = (role, name) => ({ skip: name, from: role });
 
-// Each skip: its kind, the unit its runner resolves to and the skip's name; the node whose line
-// holds it; and its description, where the tool reads one, or null.
+// Each skip: its kind, the unit its runner or context resolves to and the skip's name; the node
+// whose line holds it; and its description where the tool reads one, else null.
 export function* skippedTests(file) {
   const nodes = nodesOf(file);
-  const roleOf = rolesIn(nodes);
+  const roleOf = rolesIn(nodes, TEST_FILE.test(file.fileName));
   for (const node of nodes) {
-    if (ts.isPropertyAccessExpression(node) && SKIPS.has(node.name.text)) {
-      const unit = unitOf(roleOf(node.expression));
-      if (unit) yield calledSkip(unit, node.name.text, node.name, callOf(node));
+    if (ts.isPropertyAccessExpression(node)) {
+      const from = roleOf(node.expression);
+      const call = callOf(node);
+      // A context's skip is a method, so it skips only when called.
+      if (skipsOf(from).has(node.name.text) && (from.runner || call)) {
+        yield skipOn(from, node.name.text, node.name, call);
+      }
     } else if (ts.isCallExpression(node)) {
       const role = roleOf(node.expression);
-      if (role?.skip) yield calledSkip(role.of, role.skip, node.expression, node);
+      if (role?.skip) yield skipOn(role.from, role.skip, node.expression, node);
       if (role?.runner) yield* optionSkips(node, role.runner);
     }
   }
@@ -67,8 +76,9 @@ function nodesOf(file) {
   return found;
 }
 
-function unitOf(role) {
-  return role?.runner ?? role?.context ?? null;
+function skipsOf(role) {
+  if (role?.runner) return SKIPS;
+  return role?.context ? DESCRIBED : NO_SKIPS;
 }
 
 // The call a skip's name is called by, as `test.skip` is in `test.skip()`, or null.
@@ -77,26 +87,28 @@ function callOf(name) {
   return ts.isCallExpression(parent) && parent.expression === name ? parent : null;
 }
 
-function calledSkip(unit, name, at, call) {
-  const reads = call !== null && DESCRIBED.has(name) && !hasTitle(call);
-  return { kind: `${unit}.${name}`, at, description: reads ? described(call, unit) : null };
+function skipOn(from, name, at, call) {
+  const unit = from.runner ?? from.context;
+  return { kind: `${unit}.${name}`, at, description: descriptionOf(from, name, call) };
 }
 
-// A call that registers a test names it first, so its string is a title, never a description.
-function hasTitle(call) {
-  const [first, ...rest] = call.arguments;
-  return first !== undefined && isTitle(first) && rest.length > 0;
-}
-
-// Playwright reads a step's description in its second argument only. Playwright's other skips and
-// Vitest's read the first when it is alone, and the second after a condition.
-function described(call, unit) {
+// A test's context reads a description in its skip's call: a lone string, or the second argument
+// after a condition, but a step's only there. A test runner reads one only after a condition, in a
+// call that registers no test, since Vitest reads a lone string as a test's title. A suite, a
+// benchmark and a step runner read none.
+function descriptionOf(from, name, call) {
+  if (call === null || !DESCRIBED.has(name)) return null;
+  if (from.runner && (from.runner !== 'test' || registers(call))) return null;
   const [first, second] = call.arguments;
-  const words = unit === 'step' || call.arguments.length > 1 ? second : first;
-  return {
-    text: stringOf(words),
-    written: `${call.expression.getText()}(<condition>, '<reason>')`,
-  };
+  const lone = from.context === 'test' && call.arguments.length === 1;
+  return { text: stringOf(lone ? first : second), callee: call.expression.getText() };
+}
+
+// A call registers a test when a title comes first with more after it, or a function follows the
+// first argument.
+function registers(call) {
+  const [first, ...rest] = call.arguments;
+  return (first !== undefined && isTitle(first) && rest.length > 0) || rest.some(isFunction);
 }
 
 // An option set, other than to false, in the object a runner's call takes after a test's name, and
@@ -124,10 +136,7 @@ function* annotationSkips(value, unit) {
     yield {
       kind: `${unit}.${type.text}`,
       at: type,
-      description: {
-        text: stringOf(words),
-        written: `{ type: '${type.text}', description: '<reason>' }`,
-      },
+      description: { text: stringOf(words), type: type.text },
     };
   }
 }
@@ -154,9 +163,10 @@ function textOf(name) {
 // The role of an expression of the file, each worked out once. A parameter holds its name only
 // inside its own function. Every other declaration of a name counts wherever the name appears, so
 // a name that one declaration makes a runner reads as one.
-function rolesIn(nodes) {
+function rolesIn(nodes, inTestFile) {
   const declared = Map.groupBy(nodes.filter(declaresForTheFile), (node) => node.name.text);
-  const registering = new Set(nodes.filter(registersATest).map((call) => rootOf(call.expression)));
+  const registered = inTestFile ? nodes.filter(registersATest) : [];
+  const registering = new Set(registered.map((call) => call.expression.text));
   const ofName = new Map();
   const ofNode = new Map();
 
@@ -170,7 +180,7 @@ function rolesIn(nodes) {
 
   const expressionRole = (node) => {
     if (ts.isIdentifier(node)) return identifierRole(node);
-    if (ts.isCallExpression(node)) return calledRole(roleOf(node.expression));
+    if (ts.isCallExpression(node)) return calledRole(node, roleOf(node.expression));
     if (!ts.isPropertyAccessExpression(node)) return null;
     return propertyRole(roleOf(node.expression), node.name.text);
   };
@@ -207,28 +217,29 @@ function rolesIn(nodes) {
   };
 
   // A name the reader cannot see into, imported from another module under a name no runner has,
-  // counts as a runner once the file registers a test with it.
+  // counts as a runner once a test file calls it to register a test. Application code calls names,
+  // and their methods, with a string and a function too.
   const unknownImport = (node) =>
     !TOOLS.has(moduleOf(node)) && registering.has(node.name.text) ? runner('test') : null;
 
   const bindingRole = (binding) => {
     const key = textOf(binding.propertyName ?? binding.name);
     const whole = declarationRole(binding.parent.parent);
-    const unit = unitOf(whole);
-    return unit && SKIPS.has(key) ? skipOf(unit, key) : propertyRole(whole, key);
+    return skipsOf(whole).has(key) ? skipFrom(whole, key) : propertyRole(whole, key);
   };
 
-  // A function the file passes to a runner, as a test, a suite, a hook, a step or a fixture, runs
-  // in a test, so its parameters hold the test's context. Vitest calls the function of `each` with
-  // the cases alone, and that of `for` with the case first.
+  // A function the file passes to a test, a hook, a step or a fixture runs in a test, so its
+  // parameters hold the test's or the step's context. Vitest passes a suite's function the test
+  // runner, a benchmark's nothing, the function of `each` the cases alone, and that of `for` the
+  // case first.
   const parameterRole = (parameter) => {
     const fn = parameter.parent;
     const call = passedTo(fn);
     const unit = call && roleOf(call.expression)?.runner;
-    if (!unit) return null;
-    const cases = casesOf(call.expression);
+    if (!unit || unit === 'bench') return null;
+    const cases = ts.isCallExpression(call.expression) ? calledName(call.expression) : '';
     if (cases === 'each' || (cases === 'for' && fn.parameters[0] === parameter)) return null;
-    return context(unit === 'step' ? 'step' : 'test');
+    return unit === 'describe' ? runner('test') : context(unit);
   };
 
   return roleOf;
@@ -241,9 +252,16 @@ function propertyRole(role, key) {
   return runner(OTHER_RUNNERS.get(key) ?? role.runner);
 }
 
-// A call on a runner gives the runner, as `extend`, `each`, `for`, `skipIf` and `info` do.
-function calledRole(role) {
-  return role?.runner ? role : null;
+// A call on a runner gives the runner, as `extend`, `each`, `for` and `skipIf` do, but Playwright's
+// `info()` gives the running test's context.
+function calledRole(call, role) {
+  if (!role?.runner) return null;
+  return calledName(call) === 'info' ? context('test') : role;
+}
+
+// `each` in it.each(cases), or nothing in it(...).
+function calledName(call) {
+  return ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : '';
 }
 
 function runnerNamed(name) {
@@ -304,32 +322,17 @@ function passedTo(fn) {
   return ts.isCallExpression(call) && call.arguments.includes(at) ? call : null;
 }
 
-// `each` for it.each(cases), `for` for it.for(cases).
-function casesOf(callee) {
-  if (!ts.isCallExpression(callee) || !ts.isPropertyAccessExpression(callee.expression)) {
-    return null;
-  }
-  return callee.expression.name.text;
-}
-
-// A call with a title and a function, as a test or a suite is registered.
+// A call of a name with a title first and a function last, as a test is registered.
 function registersATest(node) {
-  if (!ts.isCallExpression(node)) return false;
-  const last = node.arguments.at(-1);
-  return (
-    hasTitle(node) &&
-    last !== undefined &&
-    (ts.isArrowFunction(last) || ts.isFunctionExpression(last))
-  );
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false;
+  const [first] = node.arguments;
+  return node.arguments.length > 1 && isTitle(first) && isFunction(node.arguments.at(-1));
 }
 
 function isTitle(argument) {
   return ts.isStringLiteralLike(argument) || ts.isTemplateExpression(argument);
 }
 
-// `authed` in authed.fixme(...) and in authed.extend({})(...).
-function rootOf(expression) {
-  let at = expression;
-  while (ts.isPropertyAccessExpression(at) || ts.isCallExpression(at)) at = at.expression;
-  return ts.isIdentifier(at) ? at.text : '';
+function isFunction(argument) {
+  return ts.isArrowFunction(argument) || ts.isFunctionExpression(argument);
 }
