@@ -1547,7 +1547,7 @@ cases(
       'gate: lint-check typecheck dead-code',
       'gate: lint-check dead-code',
     ],
-    ['a - before a recipe', STOP, '\t$(BIN)/tsc --noEmit', '\t-$(BIN)/tsc --noEmit'],
+    ['a - before a recipe', STOP, '\t$(BIN)/tsc', '\t-$(BIN)/tsc'],
     [
       'a - before the placement audit',
       STOP,
@@ -1643,13 +1643,13 @@ cases(
     [
       'a - before a recipe, with the reason above',
       REMIND,
-      '\t$(BIN)/tsc --noEmit',
-      `\t# tsc: ${REASON}\n\t-$(BIN)/tsc --noEmit`,
+      '\t$(BIN)/tsc',
+      `\t# tsc: ${REASON}\n\t-$(BIN)/tsc`,
     ],
     [
       'the help text of a target, reworded',
       REMIND,
-      'Check the types with tsc.',
+      'Check the types of tsconfig.json and of each tsconfig it references, with tsc.',
       'Check the types.',
     ],
   ],

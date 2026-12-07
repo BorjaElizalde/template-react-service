@@ -1,7 +1,8 @@
 // From the react-service template: change the template, not this copy.
 // The TypeScript settings every React service shares. make gate reads them through the project's
-// tsconfig.json, which extends this file: a setting there replaces the one here whole, so a
-// `types`, a `paths` or an `include` there must repeat the entries it keeps.
+// tsconfig.json, or through each tsconfig its references name, which extends this file: a setting
+// there replaces the one here whole, so a `types`, a `paths` or an `include` there must repeat the
+// entries it keeps.
 {
   "compilerOptions": {
     // The newest ECMAScript year whose built-ins every browser of Vite's default build target has:

@@ -275,6 +275,32 @@ const SPLIT_TSCONFIG = {
   'tsconfig.app.json': JSON.stringify({ extends: './tsconfig.base.json', include: ['src'] }),
   'tsconfig.test.json': JSON.stringify({ extends: './tsconfig.base.json', include: ['tests'] }),
 };
+// A program that another program may read: tsc --build asks it to be composite and to write its
+// declarations, which go where git ignores them.
+const COMPOSITE_PROGRAM = JSON.stringify({
+  extends: './tsconfig.base.json',
+  compilerOptions: {
+    composite: true,
+    noEmit: false,
+    emitDeclarationOnly: true,
+    outDir: 'node_modules/.tmp/app',
+  },
+  include: ['src', 'tests'],
+});
+const COMPOSITE_TSCONFIG = {
+  'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+  'tsconfig.app.json': COMPOSITE_PROGRAM,
+};
+// The base merged into a tsconfig.json of references gives it a program of its own, which reads
+// the declarations of the program it references.
+const EXTENDED_REFERENCES = {
+  'tsconfig.json': JSON.stringify({
+    extends: './tsconfig.base.json',
+    files: [],
+    references: [{ path: './tsconfig.app.json' }],
+  }),
+  'tsconfig.app.json': COMPOSITE_PROGRAM,
+};
 // Correct TypeScript that tsc accepts: a global that a .d.ts declares, and a value and a type that
 // share a name.
 const TYPESCRIPT_NAMES = {
@@ -488,6 +514,11 @@ async function checkANewProjectsGate(t, project) {
   writeFiles(project, APP);
   await t.test('a new project passes make gate', () => {
     assertPasses('make', ['-s', '-C', project, 'gate']);
+  });
+  commit(project, 'app');
+  await t.test("a new project's make gate leaves no file that git shows", () => {
+    assertPasses('make', ['-s', '-C', project, 'gate']);
+    assert.equal(git(project, 'status', '--porcelain'), '');
   });
   await t.test(
     "a new project's vitest.config.ts gives the settings of vitest.base.ts, and none of its own",
@@ -888,21 +919,15 @@ async function checkEachLeg(t, project) {
   await t.test(
     'ESLint reads the types of src/ and tests/ through a tsconfig.json of references',
     () => {
-      const tsconfig = join(project, 'tsconfig.json');
-      const single = readFileSync(tsconfig, 'utf8');
       const fallback = "export const label = (name?: string): string => name || 'anonymous';\n";
       const sources = { ...SPLIT_TSCONFIG, 'src/app/fallback.ts': fallback };
-      try {
-        const reported = withFiles(project, sources, () =>
-          rulesESLintReports(project, 'src', 'tests'),
-        );
-        assert.deepEqual(
-          [reported['src/app/fallback.ts'], reported['tests/app/double.test.ts']],
-          [['@typescript-eslint/prefer-nullish-coalescing'], []],
-        );
-      } finally {
-        writeFileSync(tsconfig, single);
-      }
+      const reported = withTsconfig(project, sources, () =>
+        rulesESLintReports(project, 'src', 'tests'),
+      );
+      assert.deepEqual(
+        [reported['src/app/fallback.ts'], reported['tests/app/double.test.ts']],
+        [['@typescript-eslint/prefer-nullish-coalescing'], []],
+      );
     },
   );
   await t.test(
@@ -998,6 +1023,67 @@ async function checkEachLeg(t, project) {
   await t.test('make typecheck fails on a test global that src/ uses with no import', () => {
     const spied = 'export function spied(): void {\n  expect(vi.fn()).not.toHaveBeenCalled();\n}\n';
     withFiles(project, { 'src/app/case.ts': spied }, () => assertFails(project, 'typecheck'));
+  });
+  // After the project's own tsc --build, as Vite's build script runs it, a program that reads
+  // another program's declarations finds them.
+  await t.test(
+    'make typecheck fails on a type error in src/ or tests/ under a tsconfig.json of references',
+    () => {
+      const layouts = { SPLIT_TSCONFIG, COMPOSITE_TSCONFIG, EXTENDED_REFERENCES };
+      const passes = () => {
+        outcome(join(project, 'node_modules/.bin/tsc'), ['--build'], { cwd: project });
+        return outcome('make', ['-s', '-C', project, 'typecheck']).ok;
+      };
+      const passed = Object.entries(layouts).flatMap(([name, layout]) =>
+        ['src/app/case.ts', 'tests/app/case.ts']
+          .filter((file) => withTsconfig(project, { ...layout, [file]: wrong }, passes))
+          .map((file) => `${name}: ${file}`),
+      );
+      assert.deepEqual(passed, []);
+    },
+  );
+  await t.test('make typecheck passes the programs of a tsconfig.json of references', () => {
+    for (const layout of [SPLIT_TSCONFIG, COMPOSITE_TSCONFIG]) {
+      withTsconfig(project, layout, () => assertMakes(project, 'typecheck'));
+    }
+  });
+  await t.test(
+    "make typecheck fails on a dependency's changed types in a program it passed before",
+    () => {
+      const types = 'node_modules/typed-count/index.d.ts';
+      const sources = {
+        ...COMPOSITE_TSCONFIG,
+        'node_modules/typed-count/package.json': '{ "name": "typed-count", "types": "index.d.ts" }',
+        [types]: 'export declare const count: number;\n',
+        'src/app/total.ts':
+          "import { count } from 'typed-count';\n\nexport const total: number = count;\n",
+      };
+      withTsconfig(project, sources, () => {
+        assertMakes(project, 'typecheck');
+        writeFileSync(join(project, types), 'export declare const count: string;\n');
+        assertFails(project, 'typecheck');
+      });
+    },
+  );
+  await t.test('make typecheck writes no file that git shows, whatever the tsconfig', () => {
+    const layouts = {
+      "the template's": {},
+      'a kept one with no noEmit': { 'tsconfig.json': OWN_TSCONFIG },
+      SPLIT_TSCONFIG,
+      COMPOSITE_TSCONFIG,
+    };
+    const status = () => git(project, 'status', '--porcelain');
+    const wrote = Object.entries(layouts).filter(([, layout]) =>
+      withTsconfig(project, layout, () => {
+        const before = status();
+        outcome('make', ['-s', '-C', project, 'typecheck']);
+        return status() !== before;
+      }),
+    );
+    assert.deepEqual(
+      wrote.map(([name]) => name),
+      [],
+    );
   });
   await t.test('make dead-code fails on a file nothing uses', () => {
     withFiles(project, { 'src/app/case.ts': FORMATTED }, () => assertFails(project, 'dead-code'));
@@ -1765,6 +1851,17 @@ function withChanged(project, file, change, check) {
   } finally {
     writeFileSync(path, text);
   }
+}
+
+// Runs `check` while the project holds the files, with the tsconfig.json among them in place of its
+// own.
+function withTsconfig(project, { 'tsconfig.json': tsconfig, ...sources }, check) {
+  return withChanged(
+    project,
+    'tsconfig.json',
+    (own) => tsconfig ?? own,
+    () => withFiles(project, sources, check),
+  );
 }
 
 // git's index holds the file even when a .gitignore lists it.
