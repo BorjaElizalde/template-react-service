@@ -10,22 +10,23 @@ PROJECT_DIR="$(cd "${HOOK_DIR}/../../.." && pwd)"
 
 FILE_PATH=$(jq -r '.tool_input.file_path // ""' 2>/dev/null || true)
 [ -n "$FILE_PATH" ] && [ -f "$FILE_PATH" ] || exit 0
-# Only the files the gate formats: prettier formats any path it is given, even one the gate skips.
-case "$FILE_PATH" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.css|*.json|*.md) ;; *) exit 0 ;; esac
 # A path-prefix test would miss linked worktrees, where all feature work happens.
 # Formatting is never worth blocking an edit; always exit 0.
 FILE_DIR="$(dirname "$FILE_PATH")"
 REPO="$(git -C "$PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 FILE_REPO="$(git -C "$FILE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 [ -n "$REPO" ] && [ "$FILE_REPO" = "$REPO" ] || exit 0
-# The gate formats no file of the harness.
-case "$(git -C "$FILE_DIR" rev-parse --show-prefix)" in .claude/*) exit 0 ;; esac
+# Only the files the gate formats, as its make lists them, each name compared whole: prettier
+# formats any path it is given, even one the gate leaves out.
+TOP="$(git -C "$FILE_DIR" rev-parse --show-toplevel)"
+REL="$(git -C "$FILE_DIR" rev-parse --show-prefix)$(basename "$FILE_PATH")"
+make -s -C "$TOP" formatted-files 2>/dev/null | grep -qzxF -- "$REL" || exit 0
 
 for checkout in "$PROJECT_DIR" "$(bash "$HOOK_DIR/main-checkout.sh" "$PROJECT_DIR")"; do
   PRETTIER="$checkout/node_modules/.bin/prettier"
   [ -x "$PRETTIER" ] || continue
   # From the file's own checkout, whose .prettierignore names what the gate leaves as written.
-  ( cd "$(git -C "$FILE_DIR" rev-parse --show-toplevel)" &&
+  ( cd "$TOP" &&
     "$PRETTIER" --ignore-path .prettierignore --write "$FILE_PATH" >/dev/null 2>&1 ) || true
   break
 done

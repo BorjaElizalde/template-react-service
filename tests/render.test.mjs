@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ANSWERS = '.copier-answers.react-service.yaml';
@@ -255,6 +256,21 @@ const TYPESCRIPT_NAMES = {
   'src/app/version.ts': 'export const version = __APP_VERSION__;\n',
   'src/app/user.ts': "export const User = { name: 'Ada' };\nexport type User = typeof User;\n",
 };
+// A module of each name that make or a shell splits, drops, or reads as code: a space, a letter
+// outside ASCII, a $, parentheses, brackets and a quote; and of each TypeScript extension. Each
+// exports the name it maps to.
+const NAMED_MODULES = {
+  'src/app/Order List.ts': 'orderList',
+  'src/app/guía.ts': 'guide',
+  'src/app/posts.$postId.ts': 'post',
+  'src/app/(auth)/login.ts': 'login',
+  'src/app/[id].ts': 'id',
+  "src/app/it's.ts": 'its',
+  'src/app/total.mts': 'total',
+  'src/app/count.cts': 'count',
+};
+// At the root, where a tool reads a word that starts with a dash as an option.
+const DASHED = '-dash.ts';
 
 const REASON =
   'The value is a made-up fixture. Tried reading it from the environment, but the scan must find it.';
@@ -286,6 +302,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAProjectsOwnTarget(t, project);
   await checkEachLeg(t, project);
   await checkDuplication(t, project);
+  await checkFileNames(t, project);
   await checkAProjectWithoutTests(t, out, project);
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
@@ -531,7 +548,12 @@ async function checkTheFormatHook(t, out, project) {
   const formatted = {
     "in the project's checkout": ['checkout/case.ts', UNFORMATTED, FORMATTED],
     'a JSON file': ['checkout/case.json', '{"a":1}\n', '{ "a": 1 }\n'],
+    'a .mts module': ['checkout/case.mts', UNFORMATTED, FORMATTED],
     'in a linked worktree': ['tree/case.ts', UNFORMATTED, FORMATTED],
+    'a name with a space': ['checkout/Order List.ts', UNFORMATTED, FORMATTED],
+    'a name with a $': ['checkout/posts.$postId.ts', UNFORMATTED, FORMATTED],
+    'a name with brackets': ['checkout/[id].ts', UNFORMATTED, FORMATTED],
+    'a name that starts with a dash': ['checkout/-dash.ts', UNFORMATTED, FORMATTED],
   };
   for (const [name, [file, content, want]] of Object.entries(formatted)) {
     await t.test(`the format hook formats a file the gate formats: ${name}`, () => {
@@ -545,6 +567,13 @@ async function checkTheFormatHook(t, out, project) {
   const leftAsWritten = {
     'a file of a type the gate does not format': ['checkout/case.txt', UNFORMATTED],
     'a file of the harness': ['checkout/.claude/case.ts', UNFORMATTED],
+    "a file of the template's own": ['checkout/eslint.base.js', UNFORMATTED],
+    'a file a .gitignore lists': ['checkout/dist/case.ts', UNFORMATTED],
+    // Read as a pattern, its name would match case.ts, which the gate formats.
+    'a file whose name holds brackets, that a .gitignore lists': [
+      'checkout/[c]ase.ts',
+      UNFORMATTED,
+    ],
     'a file .prettierignore lists': ['checkout/ignored.ts', UNFORMATTED],
     'a file in another repo': ['other/case.ts', UNFORMATTED],
     'a file outside any repo': ['outside/case.ts', UNFORMATTED],
@@ -558,9 +587,15 @@ async function checkTheFormatHook(t, out, project) {
       );
     });
   }
+  // The hook asks make on each edit, also before the first install.
+  await t.test('make formatted-files runs the listing alone, with no install or build', () => {
+    const recipe = run('make', ['-n', '-s', '-C', join(places, 'checkout'), 'formatted-files']);
+    assert.match(recipe, /^node scripts\/held-files\.mjs [^\n]*--\n$/);
+  });
 }
 
-// Its only tool is the project's Prettier, which each checkout reaches as a project does.
+// Its tools are make with the project's react.mk, which lists the files the gate formats, and the
+// project's Prettier, which each checkout reaches as a project does.
 function formatHookInAThrowawayProject(places, project) {
   const checkout = join(places, 'checkout');
   const hooks = '.claude/hooks/stack';
@@ -568,8 +603,20 @@ function formatHookInAThrowawayProject(places, project) {
   for (const script of ['format.sh', 'main-checkout.sh']) {
     cpSync(join(project, hooks, script), join(checkout, hooks, script));
   }
-  cpSync(join(project, '.prettierrc.yaml'), join(checkout, '.prettierrc.yaml'));
-  writeFiles(checkout, { '.gitignore': 'node_modules\n', '.prettierignore': 'ignored.ts\n' });
+  const copied = [
+    '.prettierrc.yaml',
+    'Makefile',
+    'react.mk',
+    '.claude/agentic.mk',
+    'scripts/held-files.mjs',
+  ];
+  for (const file of copied) cpSync(join(project, file), join(checkout, file));
+  writeFiles(checkout, {
+    '.gitignore': 'node_modules\ndist/\n\\[c\\]ase.ts\n',
+    '.prettierignore': 'ignored.ts\n',
+    'case.ts': FORMATTED,
+  });
+  mkdirSync(join(checkout, 'dist'));
   symlinkSync(join(project, 'node_modules'), join(checkout, 'node_modules'));
   git(checkout, 'init', '-q');
   commit(checkout, 'project');
@@ -982,6 +1029,23 @@ async function checkDuplication(t, project) {
       assertMakes(project, 'duplication');
     });
   });
+  // Paths of over 800 bytes: 6000 of them hold more than the command line of macOS, 1 MiB, and
+  // of Linux, 2 MiB.
+  await t.test(
+    'duplication fails on more files than a command line holds, and says how many',
+    () => {
+      const folder = `src/${Array(4).fill('x'.repeat(200)).join('/')}`;
+      const many = Array.from({ length: 6000 }, (_, at) => [`${folder}/f${at}.ts`, FORMATTED]);
+      withFiles(project, Object.fromEntries(many), () => {
+        const { ok, output } = outcome('make', ['-s', '-C', project, 'duplication']);
+        assert.ok(!ok, output);
+        assert.match(
+          output,
+          /jscpd did not run: 60\d\d files are more than a command line holds\./,
+        );
+      });
+    },
+  );
 }
 
 // A function whose copy spans `lines` lines: the names and the returns differ, so jscpd's copy
@@ -1004,6 +1068,58 @@ function block(name, lines, returned) {
 
 function twice(lines) {
   return `${block('totalA', lines, 'totals')}\n${block('totalB', lines, '[...totals]')}`;
+}
+
+// Each leg's report names the file: Prettier's warning by its path, and jscpd's list of copies by
+// its path from the folder that the files of the copy share, before the lines of the copy. A
+// shell's syntax error repeats the command, and so the name, but in neither form. Each tool
+// colours its report in some places, as Prettier does where CI is set, so the text compared is
+// the report without the terminal's control codes.
+async function checkFileNames(t, project) {
+  const names = [...Object.keys(NAMED_MODULES), DASHED];
+  const unnamed = (target, content, named) =>
+    names.filter((name) =>
+      withFiles(project, { [name]: content }, () => {
+        const { ok, output } = outcome('make', ['-s', '-C', project, target]);
+        return ok || !stripVTControlCharacters(output).includes(named(name));
+      }),
+    );
+  await t.test('make lint-check fails on an unformatted file of each name, and names it', () => {
+    assert.deepEqual(
+      unnamed('lint-check', UNFORMATTED, (name) => `[warn] ${name}`),
+      [],
+    );
+  });
+  await t.test('make duplication fails on a copy in a file of each name, and names it', () => {
+    assert.deepEqual(
+      unnamed('duplication', twice(10), (name) => `${basename(name)} [`),
+      [],
+    );
+  });
+  // knip fails a module that nothing imports, and the base bans a relative import: a document
+  // stands for the dash at the root.
+  await t.test('a project with a module of each name passes make gate', () => {
+    const modules = Object.entries(NAMED_MODULES).map(([file, name]) => [
+      file,
+      `export const ${name} = 1;\n`,
+    ]);
+    const quoted = (text) => (text.includes("'") ? `"${text}"` : `'${text}'`);
+    const specifier = (file) => `@app/${relative('src/app', file).replace(/\.ts$/, '')}`;
+    const imports = Object.entries(NAMED_MODULES).map(
+      ([file, name]) => `import { ${name} } from ${quoted(specifier(file))};\n`,
+    );
+    const expects = Object.values(NAMED_MODULES).map((name) => `    expect(${name}).toBe(1);\n`);
+    const test =
+      `${imports.join('')}import { describe, expect, it } from 'vitest';\n\n` +
+      `describe('a module of each name', () => {\n  it('loads', () => {\n${expects.join('')}` +
+      '  });\n});\n';
+    const sources = {
+      ...Object.fromEntries(modules),
+      '-dash.md': '# Dash\n',
+      'tests/app/names.test.ts': test,
+    };
+    withFiles(project, sources, () => assertMakes(project, 'gate'));
+  });
 }
 
 async function checkAProjectWithoutTests(t, out, project) {

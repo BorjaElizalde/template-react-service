@@ -7,8 +7,8 @@ BIN := node_modules/.bin
 # npm writes this file last in each install, so it is newer than the manifests it installed.
 INSTALLED := node_modules/.package-lock.json
 
-.PHONY: commit-hooks lint lint-check typecheck dead-code placement duplication test vulnerabilities \
-  gate
+.PHONY: commit-hooks lint lint-check formatted-files typecheck dead-code placement duplication \
+  test vulnerabilities gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
@@ -32,25 +32,29 @@ lint lint-check typecheck dead-code duplication test: $(INSTALLED)
 # The template's own files at the project's root. The template's tests check them, so prettier and
 # jscpd leave them out: a project whose tool is newer than the template's could not fix them.
 TEMPLATE_FILES := eslint.base.js knip.base.js tsconfig.base.json .jscpd.json eslint-rules \
-  scripts/placement-audit.mjs
-# The files git holds or would add, of the kinds given, and that are on disk. prettier and jscpd
-# take them by name: in a folder it walks, each skips a file that a .gitignore lists. No check
-# reads .claude/, which holds the harness.
-held = $(wildcard $(shell git ls-files --cached --others --exclude-standard -- $(1) ':!.claude' \
-  $(TEMPLATE_FILES:%=':!%')))
-CODE := '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs'
-CODE_FILES = $(call held,$(CODE))
-FORMATTED_FILES = $(call held,$(CODE) '*.css' '*.json' '*.md')
+  scripts/placement-audit.mjs scripts/held-files.mjs
+# Runs the command after the kinds and `--` on the files git holds or would add, of those kinds,
+# each name an argument of its own. prettier and jscpd take the files by name: in a folder it
+# walks, each skips a file that a .gitignore lists. No check reads .claude/, which holds the
+# harness.
+HELD = node scripts/held-files.mjs ':!.claude' $(TEMPLATE_FILES:%=':!%')
+CODE := '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs'
+FORMATTED = $(CODE) '*.css' '*.json' '*.md'
 # --ignore-path keeps prettier from reading .gitignore for a named file.
 PRETTIER := $(BIN)/prettier --ignore-path .prettierignore --log-level warn
 
 lint: ## Fix what ESLint can fix, and format every file.
 	$(BIN)/eslint --fix .
-	$(PRETTIER) --write $(FORMATTED_FILES)
+	$(HELD) $(FORMATTED) -- $(PRETTIER) --write
 
 lint-check: ## Check ESLint's rules and the format, and change no file.
 	$(BIN)/eslint --max-warnings 0 .
-	$(PRETTIER) --check $(FORMATTED_FILES)
+	$(HELD) $(FORMATTED) -- $(PRETTIER) --check
+
+# The after-edit format hook formats a file only when this lists it: each file lint formats, ended
+# by a NUL. It installs nothing, since the hook runs it on each edit.
+formatted-files:
+	@$(HELD) $(FORMATTED) --
 
 typecheck: ## Check the types with tsc.
 	$(BIN)/tsc --noEmit
@@ -63,7 +67,7 @@ placement: ## Fail on a src/shared file that fewer than two consumers reach.
 
 # jscpd reads .jscpd.json.
 duplication: ## Fail on a block of code written twice, with jscpd.
-	@$(BIN)/jscpd $(CODE_FILES) || { echo "For each copy jscpd lists: delete the copy that should not exist" \
+	@$(HELD) $(CODE) -- $(BIN)/jscpd || { echo "For each copy jscpd lists: delete the copy that should not exist" \
 	  "first; else call the code's existing owner; extract a shared function only last. A copy" \
 	  "that must stay goes between // jscpd:ignore-start and // jscpd:ignore-end, with its reason" \
 	  "(.claude/rules/)."; exit 1; }
