@@ -1,18 +1,27 @@
-import { MODULE, REMIND, SILENT, answers, cases, editCall, writeCall } from './guard.mjs';
+import { MODULE, REMIND, SILENT, STOP, answers, cases, editCall, writeCall } from './guard.mjs';
 
 const FIRST_CONFLICT =
   '<<<<<<< HEAD\nrun(1); // @ts-ignore\n=======\nrun(2); // @ts-ignore\n>>>>>>> branch\n';
 const LAST_CONFLICT = '<<<<<<< HEAD\nstop(1);\n=======\nstop(2);\n>>>>>>> branch\n';
 const TWO_CONFLICTS = FIRST_CONFLICT + LAST_CONFLICT;
 const ONE_CONFLICT = `run(2); // @ts-ignore\n${LAST_CONFLICT}`;
+const DIRECTIVE_CONFLICT =
+  '<<<<<<< HEAD\n// eslint-disable-next-line no-console\nconsole.log(1);\n=======\n' +
+  '// eslint-disable-next-line no-console\nconsole.log(2);\n>>>>>>> branch\n';
 
 cases(
-  'a new file that does not parse is silent',
+  'a new file that does not parse',
   [
-    ['a script', MODULE, 'const rate = ( // @ts-ignore\n'],
-    ['a tsconfig', 'tsconfig.json', '{ "compilerOptions": { "strict": false }\n'],
+    [
+      'a script, whose skips TypeScript still reads',
+      STOP,
+      MODULE,
+      'const rate = ( // @ts-ignore\n',
+    ],
+    ['a script with no skip', SILENT, MODULE, 'const rate = ( // the provider pads it\n'],
+    ['a tsconfig', SILENT, 'tsconfig.json', '{ "compilerOptions": { "strict": false }\n'],
   ],
-  (rel, content) => answers(writeCall(rel, content), SILENT),
+  (want, rel, content) => answers(writeCall(rel, content), want),
 );
 
 cases(
@@ -38,6 +47,13 @@ cases(
       LAST_CONFLICT,
       'stop(3); // the provider pads amounts\n',
       ONE_CONFLICT,
+    ],
+    [
+      'a conflict whose markers hide an old bare directive from the tree',
+      SILENT,
+      DIRECTIVE_CONFLICT,
+      '// eslint-disable-next-line no-console\nconsole.log(2);\n',
+      `export const rate = 1; // read at boot\n${DIRECTIVE_CONFLICT}`,
     ],
   ],
   (want, conflict, resolution, file) => answers(editCall(MODULE, conflict, resolution, file), want),

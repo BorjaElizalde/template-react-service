@@ -7,7 +7,7 @@ import * as gitleaks from './gitleaks.mjs';
 import * as preCommit from './pre-commit.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { at, configOf, items } from './settings.mjs';
-import { hashComments, parse } from './source.mjs';
+import { hashComments, parse, read } from './source.mjs';
 import * as testing from './testing.mjs';
 import * as toolSettings from './tool-settings.mjs';
 
@@ -70,12 +70,14 @@ function commentsIn(edit) {
   return HASH_COMMENTED.test(edit.rel) ? hashComments(edit.new) : [];
 }
 
-// A file that does not parse after the edit gets no finding; before it, it reads as empty.
+// A file that does not parse after the edit gets only the skipped-checks finding, since TypeScript
+// still reads the comments that hold its directives. To the other checks, a file that does not
+// parse before the edit reads as empty.
 function* scriptFindings(edit) {
-  const fresh = parse(edit.rel, edit.new);
-  if (fresh === null) return;
+  const fresh = read(edit.rel, edit.new);
   const old = parse(edit.rel, edit.old);
-  yield* skippedChecks.check(edit, fresh);
+  yield* skippedChecks.check(edit, fresh, old);
+  if (!fresh.parses) return;
   if (SCRIPT_CONFIG.test(edit.rel)) {
     const judged = ESLINT_CONFIG.test(edit.rel) ? eslintSettings : toolSettings;
     const found = judged.loosenings(edit, fresh, old);
