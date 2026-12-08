@@ -1,0 +1,16 @@
+{
+  "//": [
+    "From the react-service template: change the template, not this copy.",
+    "The gate's jscpd settings: a block of code written twice fails it.",
+    "jscpd keeps a copy when its last line minus its first is minLines or more, so 9 fails a",
+    "copy of 10 lines or more. Imports are left out: modules share them, and no fix removes",
+    "them. Tests are left out: those in tests/ and the end-to-end specs in e2e/."
+  ],
+  "format": ["typescript", "tsx", "javascript", "jsx"],
+  "minLines": 9,
+  "minTokens": 50,
+  "ignore": ["tests/**", "e2e/**"],
+  "ignorePattern": ["(?m)^[ \\t]*(?:import|export)\\b[^;'\"]*['\"][^'\"]*['\"];?"],
+  "exitCode": 1,
+  "noTips": true
+}

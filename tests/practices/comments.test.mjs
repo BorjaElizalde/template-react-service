@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+
+import {
+  APP,
+  MODULE,
+  REMIND,
+  SILENT,
+  TEST_FILE,
+  answers,
+  cases,
+  editCall,
+  says,
+} from './guard.mjs';
+
+const RATE = 'const rate = 60;';
+const COMPONENT = 'export function Orders() {\n  return <main />;\n}\n';
+
+cases(
+  'a new prose comment in a script reminds',
+  [
+    ['a one-line comment', RATE, `// The provider pads amounts.\n${RATE}`],
+    [
+      'a two-line comment',
+      RATE,
+      `// First line of a story.\n// Second line of the story.\n${RATE}`,
+    ],
+    ['a block comment', RATE, `/* The provider pads amounts. */\n${RATE}`],
+    ['a doc comment', RATE, `/**\n * The provider pads amounts.\n */\n${RATE}`],
+    [
+      'a comment that grows an old one',
+      `// Old line.\n${RATE}`,
+      `// Old line.\n// New second line.\n${RATE}`,
+    ],
+    ['an old comment reworded', `// Old line.\n${RATE}`, `// Old line, reworded.\n${RATE}`],
+    ['a comment at the end of new code', RATE, `${RATE}\nconst pad = 2; // the provider pads`],
+    ['a comment added to old code', RATE, `${RATE} // one hour`],
+    ['a comment that starts with a number', RATE, `${RATE} // 1 hour`],
+  ],
+  (old, fresh) => answers(editCall(MODULE, old, fresh), REMIND),
+);
+
+cases(
+  'a new prose comment in other files reminds',
+  [
+    ['in a test', TEST_FILE, '// The fixture holds two orders.\nconst orders = [];'],
+    ['in JSX', APP, 'export function Orders() {\n  return <main>{/* The list. */}</main>;\n}\n'],
+    [
+      'in tsconfig.json',
+      'tsconfig.json',
+      '{\n  // The alias of the client.\n  "extends": "./tsconfig.base.json"\n}\n',
+    ],
+    ['in a Makefile', 'Makefile', '# The dev server.\ndev:\n\tvite\n'],
+    ['in a make fragment', 'deploy.mk', '# The bucket.\nBUCKET := web\n'],
+    ['in YAML', 'config/app.yaml', 'name: web # the public name\n'],
+    [
+      'in YAML, starting with a word ESLint reads in a script',
+      'config/app.yaml',
+      '# eslint never reads this file.\nname: web\n',
+    ],
+    ['in .prettierignore, above a reasoned path', '.prettierignore', '# The generated client.\n'],
+  ],
+  (rel, content) => answers(editCall(rel, '', content), REMIND),
+);
+
+cases(
+  'an old comment the edit moves or keeps is silent',
+  [
+    [
+      'an old two-line comment dedented',
+      `if (ready) {\n  // First line.\n  // Second line.\n  start();\n}`,
+      '// First line.\n// Second line.\nstart();',
+    ],
+    [
+      'an old comment moved to the end of a line',
+      `// the provider pads amounts\n${RATE}`,
+      `${RATE} // the provider pads amounts`,
+    ],
+    [
+      'code changed beside an old comment',
+      `${RATE} // the provider pads amounts`,
+      'const rate = 90; // the provider pads amounts',
+    ],
+  ],
+  (old, fresh) => answers(editCall(MODULE, old, fresh), SILENT),
+);
+
+cases(
+  'what is no prose comment is silent',
+  [
+    ['a shebang', MODULE, '#!/usr/bin/env node\nstart();'],
+    ['a reference directive', MODULE, '/// <reference types="vite/client" />\nstart();'],
+    ['a pure annotation', MODULE, 'const app = /* @__PURE__ */ create();'],
+    ['a vite-ignore hint', MODULE, 'const page = import(/* @vite-ignore */ name);'],
+    ['a Vitest environment', TEST_FILE, '// @vitest-environment node\nstart();'],
+    ['a // inside a string', MODULE, "const url = 'https://x.test/a'; const b = '// no';"],
+    ['a // inside a template string', MODULE, 'const text = `\n// Steps\n`;'],
+    ['a // inside a regular expression', MODULE, 'const slashes = /\\/\\/ twice/;'],
+    ['a // in JSX text', APP, 'export function Orders() {\n  return <p>// not a comment</p>;\n}\n'],
+    ['a # glued to a YAML value', 'config/app.yaml', 'url: https://x.test/#anchor\n'],
+    ['a # inside a quoted YAML value', 'config/app.yaml', 'title: "Orders # 1"\n'],
+    ['a file of a type no check reads', 'docs/orders.md', '# Orders\n\n// not code\n'],
+    ['a script that does not parse', MODULE, '// The provider pads amounts.\nconst rate = (;\n'],
+  ],
+  (rel, content) => answers(editCall(rel, '', content), SILENT),
+);
+
+cases(
+  'a comment that reads like history',
+  [
+    ['no longer', 'The client no longer retries.', 'no longer'],
+    ['used to', 'The client used to retry.', 'used to'],
+    ['since a version', 'Needed since 4.2 of the client.', 'since 4.2'],
+    ['removed in a version', 'The option was removed in v5.0.', 'removed in v5.0'],
+  ],
+  (comment, words) => {
+    const text = says(editCall(MODULE, RATE, `// ${comment}\n${RATE}`));
+    assert.ok(text.includes(`It reads like history (\`${words}\`)`), text);
+  },
+);
+
+cases(
+  'what a remind says',
+  [
+    ['one comment', `// The provider pads amounts.\n${RATE}`, '`The provider pads amounts.`. Keep'],
+    [
+      'two comments',
+      `// The provider pads amounts.\n${RATE}\n/* The window, in minutes. */\n`,
+      '`The provider pads amounts.` (and 1 more). Keep',
+    ],
+    [
+      'since with no version, which is no history',
+      `${RATE} // since the lock is held`,
+      'Keep it only',
+    ],
+  ],
+  (content, words) => {
+    const text = says(editCall(MODULE, RATE, content));
+    assert.ok(text.includes(words), text);
+    assert.ok(!text.includes('It reads like history'), text);
+  },
+);
+
+cases(
+  'a component the edit leaves without a comment',
+  [['a new component', COMPONENT]],
+  (content) => answers(editCall(APP, '', content), SILENT),
+);
