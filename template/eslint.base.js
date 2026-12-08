@@ -198,7 +198,8 @@ export default [
   },
   // No tsconfig holds a JavaScript file, so the rules that read types have none to read.
   { ...tseslint.configs['flat/disable-type-checked'], files: [JAVASCRIPT] },
-  { ...eslintReact.configs['disable-type-checked'], files: [JAVASCRIPT] },
+  // Its rules alone: in some versions it holds a second plugin object, which ESLint refuses.
+  { files: [JAVASCRIPT], rules: eslintReact.configs['disable-type-checked'].rules },
   // The logger is the one file that calls console and Sentry.captureException.
   {
     files: ['src/shared/utils/logger.ts'],

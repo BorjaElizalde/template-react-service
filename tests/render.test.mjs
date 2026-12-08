@@ -1103,6 +1103,23 @@ async function checkEachLeg(t, project) {
       assert.ok(readFileSync(join(project, 'src/app/case.ts'), 'utf8').includes('import type {'));
     });
   });
+  // npm resolves a range to its newest version, but a project's lockfile may hold any it allows.
+  await t.test(
+    'make lint-check passes with the lowest @eslint-react/eslint-plugin that package.json allows',
+    () => {
+      const plugin = '@eslint-react/eslint-plugin';
+      const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+      const lowest = manifest.devDependencies[plugin].replace(/^\^/, '');
+      run('npm', ['install', '--no-save', `${plugin}@${lowest}`], { cwd: project });
+      try {
+        assertMakes(project, 'lint-check');
+        const installed = join(project, 'node_modules', plugin, 'package.json');
+        assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
+      } finally {
+        run('npm', ['ci'], { cwd: project });
+      }
+    },
+  );
   const wrong = "export const count: number = 'three';\n";
   await t.test('make typecheck fails on a type error', () => {
     withFiles(project, { 'src/app/case.ts': wrong }, () => assertFails(project, 'typecheck'));
