@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+
+# Serialized so two merges on one day count each other's tags.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # No gate: main takes only staging, and staging only develop, whose ruleset requires the gate on
+  # an up-to-date branch, so the tree Build releases already passed it. Tried running the gate here
+  # too, but on the same tree it only tries newer tool versions, which protects no project.
+
+  # YYYYMMDD.N from the commit date: Copier and Renovate order template versions by PEP 440, which
+  # the YYYYMMDD-shortsha image tags do not satisfy.
+  version-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version_tag: ${{ steps.generate.outputs.version_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: generate
+        run: |
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d HEAD)
+          n=$(git ls-remote --tags --refs origin | awk -v p="refs/tags/$date." 'index($2, p) == 1' | wc -l)
+          echo "version_tag=$date.$((n + 1))" >> "$GITHUB_OUTPUT"
+
+  publish-template:
+    needs: [version-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # GITHUB_TOKEN may push the bundled template/.github/workflows/: GitHub guards the root one only.
+      - env:
+          VERSION_TAG: ${{ needs.version-tag.outputs.version_tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          make release-tag TAG="$VERSION_TAG"

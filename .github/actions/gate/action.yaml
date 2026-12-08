@@ -1,0 +1,7 @@
+name: Gate
+description: Install uv, which the tests need to render projects, then run the Gate action that every project gets.
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+    - uses: ./template/.github/actions/gate

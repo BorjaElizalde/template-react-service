@@ -1,0 +1,8 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: '20261204.1'
+_src_path: https://github.com/BorjaElizalde/template-agentic.git
+agent_merges: false
+deploy_workflow: Build
+gate_paths_ignore: {}
+issues_repo: BorjaElizalde/template-react-service
+worktree_root: ../../worktrees
