@@ -163,6 +163,11 @@ under a name the template doesn't use is the project's, and an update keeps it.
   with the reason the rules in `.claude/rules/` ask for.
 - **gitleaks**: a finding that holds no secret goes in `.gitleaksignore` as the fingerprint gitleaks
   prints, with the reason the rules in `.claude/rules/` ask for.
+- **npm audit**: `make gate` fails on a dependency with a known vulnerability of moderate severity
+  or above. `npm audit fix` installs each fixed version that `package.json` allows. A fixed version
+  outside that goes in `package.json`, in `overrides` for a package that only another one brings.
+  npm has no list of advisories to accept, so a vulnerability that no version fixes fails the gate
+  until the project removes or replaces the package that brings it.
 - **Dependencies**, in `package.json`: the project's, with the versions of the template's tools.
   Renovate updates them in the project. A package from GitHub Packages needs these two lines in the
   project's `.npmrc`, with the package's scope in place of `@example`, since the Gate runs

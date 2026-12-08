@@ -1565,6 +1565,24 @@ cases(
       'include react.mk\n',
       "include react.mk\n\nCODE := '*.ts'\n",
     ],
+    ...[
+      ['whose failure passes', '-npm audit --audit-level=moderate'],
+      ['followed by || true', 'npm audit --audit-level=moderate || true'],
+      ['at a higher level', 'npm audit --audit-level=critical'],
+    ].map(([name, recipe]) => [
+      `an audit after the include ${name}`,
+      STOP,
+      'include react.mk\n',
+      'include react.mk\n',
+      `include react.mk\n\nvulnerabilities:\n\t${recipe}\n`,
+    ]),
+    [
+      "the audit's failures ignored after the include",
+      STOP,
+      'include react.mk\n',
+      'include react.mk\n',
+      'include react.mk\n\n.IGNORE: vulnerabilities\n',
+    ],
   ],
   (want, file, old, fresh) => answers(editCall('Makefile', old, fresh, file), want),
 );
@@ -1635,6 +1653,26 @@ cases(
       SILENT,
       '"For each copy jscpd lists: delete',
       '"For each copy that jscpd lists: delete',
+    ],
+    ['a - before the audit', STOP, '\t@$(WITHIN_10_S) npm audit', '\t-@$(WITHIN_10_S) npm audit'],
+    [
+      'the audit followed by || true',
+      STOP,
+      'npm audit --audit-level=moderate ||',
+      'npm audit --audit-level=moderate || true ||',
+    ],
+    [
+      'the exit 1 dropped from the handler of the audit',
+      STOP,
+      'make vulnerabilities again."; exit 1; }',
+      'make vulnerabilities again."; }',
+    ],
+    ['the level of the audit raised', STOP, '--audit-level=moderate', '--audit-level=critical'],
+    [
+      'the message after an audit failure, reworded',
+      SILENT,
+      'npm audit failed.',
+      'npm audit found a problem.',
     ],
     [
       'prettier told to write in lint-check',
