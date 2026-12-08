@@ -349,7 +349,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateAcrossReleases(t, out, agentic, versions, project);
   await checkTheRenderedHarness(t, project);
   await checkANewProjectsGate(t, project);
-  await checkTheGateActionsSteps(t, project);
+  await checkTheGateActionsStep(t, project);
   await checkTheVulnerabilityWarning(t, out, project);
   await checkAPackageFromAPrivateRegistry(t, out, project);
   await checkTheFormatHook(t, out, project);
@@ -558,24 +558,21 @@ async function checkANewProjectsGate(t, project) {
   );
 }
 
-// The target that the Gate action's install step makes, with the job's token in NODE_AUTH_TOKEN.
+// The target of the install that make gate runs first.
 const INSTALLED = 'node_modules/.package-lock.json';
 
-// The Gate action's two steps, as they run on a fresh checkout. Without -s, make prints each
-// command it runs.
-async function checkTheGateActionsSteps(t, project) {
+// The Gate action's step, make gate with the job's token in NODE_AUTH_TOKEN, as it runs on a fresh
+// checkout. Without -s, make prints each command it runs.
+async function checkTheGateActionsStep(t, project) {
   await t.test(
-    'in a project with no .npmrc, the install step installs with NODE_AUTH_TOKEN set, and make gate does not install again',
+    'in a project with no .npmrc, make gate with NODE_AUTH_TOKEN set installs and passes',
     () => {
       assert.ok(!existsSync(join(project, '.npmrc')));
       rmSync(join(project, 'node_modules'), { recursive: true, force: true });
       const withToken = { ...process.env, NODE_AUTH_TOKEN: 'a-job-token' };
-      const install = outcome('make', ['-C', project, INSTALLED], { env: withToken });
-      assert.ok(install.ok, install.output);
-      assert.ok(install.output.split('\n').includes('npm ci'), install.output);
-      const gate = outcome('make', ['-C', project, 'gate']);
+      const gate = outcome('make', ['-C', project, 'gate'], { env: withToken });
       assert.ok(gate.ok, gate.output);
-      assert.ok(!gate.output.split('\n').includes('npm ci'), gate.output);
+      assert.ok(gate.output.split('\n').includes('npm ci'), gate.output);
     },
   );
 }
@@ -658,7 +655,7 @@ async function checkAPackageFromAPrivateRegistry(t, out, project) {
       env: npmEnv(out, { NODE_AUTH_TOKEN: token }),
     });
     await t.test(
-      "the Gate action's install, with the token in NODE_AUTH_TOKEN, installs a package that .npmrc maps to a private registry",
+      "make gate's install, with the token in NODE_AUTH_TOKEN, installs a package that .npmrc maps to a private registry",
       () => {
         const { ok, output } = freshInstall(consumer, npmEnv(out, { NODE_AUTH_TOKEN: token }));
         assert.ok(ok, output);

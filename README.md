@@ -104,9 +104,11 @@ Then merge by hand, in three parts. `make claude` and `make gate` run once the `
 - **The replaced files**: put what the project still needs from each, as `git diff` shows it, in
   the project's own files, as [Extend](#extend) says. A rule's text goes in a rule under another
   name, Claude Code settings and hooks in `.claude/settings.project.json`, and a CI job or step in
-  a workflow of the project's own. The Gate action gives the install the job's token, so a
-  registry token that the replaced Gate workflow passed to it needs only the `.npmrc` lines of
-  **Dependencies** in [Extend](#extend). A `paths-ignore` entry of the Gate workflow is an answer to
+  a workflow of the project's own. The Gate action runs `make gate` with the job's token in
+  `NODE_AUTH_TOKEN`, so a token that the replaced Gate workflow gave the install or the tests needs
+  no workflow of the project's own: the install needs the `.npmrc` lines of **Dependencies** in
+  [Extend](#extend), and a test reads `NODE_AUTH_TOKEN` in place of the variable that the replaced
+  workflow set. A `paths-ignore` entry of the Gate workflow is an answer to
   `gate_paths_ignore`. The copy writes the template's `.pre-commit-config.yaml`: put the
   repository's own commit hooks back after `template-hooks`, and leave out those it already runs.
   Move the hooks of a tool that sets `core.hooksPath`, such as husky, there too, then remove the
@@ -163,18 +165,20 @@ under a name the template doesn't use is the project's, and an update keeps it.
   prints, with the reason the rules in `.claude/rules/` ask for.
 - **Dependencies**, in `package.json`: the project's, with the versions of the template's tools.
   Renovate updates them in the project. A package from GitHub Packages needs these two lines in the
-  project's `.npmrc`, with the package's scope in place of `@example`, since the Gate's install
-  gets the job's token in `NODE_AUTH_TOKEN`:
+  project's `.npmrc`, with the package's scope in place of `@example`, since the Gate runs
+  `make gate`, and so its install, with the job's token in `NODE_AUTH_TOKEN`:
 
   ```ini
   @example:registry=https://npm.pkg.github.com
   //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
   ```
 
-  A private package gives this repository the Read role under "Manage Actions access" in the
-  package's settings, unless it is linked to this repository and inherits its access. On a
-  developer's machine, the install reads the same variable, and not a token in `~/.npmrc`: set it
-  to a personal access token (classic) with the `read:packages` scope.
+  A test that needs the token, such as one that pulls a private image from GitHub's container
+  registry, reads it from `NODE_AUTH_TOKEN` too. A private package or image gives this repository
+  the Read role under "Manage Actions access" in its settings, unless it is linked to this
+  repository and inherits its access. On a developer's machine, the install and the tests read the
+  same variable, and not a token in `~/.npmrc`: set it to a personal access token (classic) with the
+  `read:packages` scope.
 
   ```bash
   export NODE_AUTH_TOKEN=<token>
