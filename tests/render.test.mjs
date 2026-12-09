@@ -341,6 +341,8 @@ for (const role of ['AUTHOR', 'COMMITTER']) {
 test('render', { timeout: 45 * 60_000 }, async (t) => {
   const out = realpathSync(mkdtempSync(join(tmpdir(), 'react-service-')));
   t.after(() => rmSync(out, { recursive: true, force: true }));
+  // No npm command here reads today's advisories, which change each day.
+  process.env.npm_config_registry = await advisoryRegistry(t, 'none');
   const agentic = agenticTemplate(out);
   const versions = thisRepository(out);
   build(out, versions, 'v1');
@@ -349,8 +351,8 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateAcrossReleases(t, out, agentic, versions, project);
   await checkTheRenderedHarness(t, project);
   await checkANewProjectsGate(t, project);
-  await checkTheGateActionsSteps(t, project);
-  await checkTheVulnerabilityWarning(t, out, project);
+  await checkTheGateActionsStep(t, project);
+  await checkTheAudit(t, out, project);
   await checkAPackageFromAPrivateRegistry(t, out, project);
   await checkTheFormatHook(t, out, project);
   await checkThePracticesGuard(t, out, project);
@@ -414,7 +416,7 @@ async function checkACopyOfTheNewestRelease(t, out, agentic, versions, project) 
       for (const answer of ['_commit: v1', 'worktree_root: ../trees', 'package_name: web-app']) {
         assert.ok(answers.includes(answer), answer);
       }
-      const fromAgentic = ['renovate.json', '.claude/memory/MEMORY.md', '.claude/agentic.mk'];
+      const fromAgentic = ['renovate.json', '.claude/agentic.mk'];
       const changed = fromAgentic.filter(
         (file) => !sameBytes(join(project, file), join(agentic, 'template', file)),
       );
@@ -535,11 +537,17 @@ async function checkANewProjectsGate(t, project) {
       assert.deepEqual(config.default, base.default);
     },
   );
-  // A registry out of reach stands for any input outside the commit, such as today's advisories.
-  await t.test('once installed, make gate passes with the registry out of reach', () => {
-    const offline = { ...process.env, npm_config_registry: 'http://127.0.0.1:9/' };
-    assertPasses('make', ['-s', '-C', project, 'gate'], { env: offline });
-  });
+  // A registry out of reach stands for any input outside the commit, such as today's advisories,
+  // which the audit alone reads. make -o takes the target it names as made, and runs no recipe.
+  await t.test(
+    'once installed, every leg of make gate but the audit passes with the registry out of reach',
+    () => {
+      const offline = { ...process.env, npm_config_registry: 'http://127.0.0.1:9/' };
+      assertPasses('make', ['-s', '-C', project, '-o', 'vulnerabilities', 'gate'], {
+        env: offline,
+      });
+    },
+  );
   await t.test(
     "this repository's scripts and settings have the format of a project's Prettier settings",
     () => {
@@ -558,86 +566,87 @@ async function checkANewProjectsGate(t, project) {
   );
 }
 
-// The target that the Gate action's install step makes, with the job's token in NODE_AUTH_TOKEN.
+// The target of the install that make gate runs first.
 const INSTALLED = 'node_modules/.package-lock.json';
 
-// The Gate action's two steps, as they run on a fresh checkout. Without -s, make prints each
-// command it runs.
-async function checkTheGateActionsSteps(t, project) {
+// The Gate action's step, make gate with the job's token in NODE_AUTH_TOKEN, as it runs on a fresh
+// checkout. Without -s, make prints each command it runs.
+async function checkTheGateActionsStep(t, project) {
   await t.test(
-    'in a project with no .npmrc, the install step installs with NODE_AUTH_TOKEN set, and make gate does not install again',
+    'in a project with no .npmrc, make gate with NODE_AUTH_TOKEN set installs and passes',
     () => {
       assert.ok(!existsSync(join(project, '.npmrc')));
       rmSync(join(project, 'node_modules'), { recursive: true, force: true });
       const withToken = { ...process.env, NODE_AUTH_TOKEN: 'a-job-token' };
-      const install = outcome('make', ['-C', project, INSTALLED], { env: withToken });
-      assert.ok(install.ok, install.output);
-      assert.ok(install.output.split('\n').includes('npm ci'), install.output);
-      const gate = outcome('make', ['-C', project, 'gate']);
+      const gate = outcome('make', ['-C', project, 'gate'], { env: withToken });
       assert.ok(gate.ok, gate.output);
-      assert.ok(!gate.output.split('\n').includes('npm ci'), gate.output);
+      assert.ok(gate.output.split('\n').includes('npm ci'), gate.output);
     },
   );
 }
 
-const FOUND =
-  'npm audit found 2 vulnerabilities (1 moderate, 1 high): run npm audit for the detail';
-const FOUND_NONE = 'npm audit found 0 vulnerabilities';
-const NOT_RUN = 'npm audit could not run, so no dependency was checked: run npm audit to see why';
+// A stand-in for the npm registry, whose answer to npm audit is the one given. It runs in a process
+// of its own, since the test's spawnSync blocks its own event loop.
+async function advisoryRegistry(t, answer) {
+  const stub = spawn(process.execPath, [join(ROOT, 'tests/advisory-registry.mjs'), answer]);
+  t.after(() => stub.kill());
+  const [port] = await once(stub.stdout, 'data');
+  return `http://127.0.0.1:${String(port).trim()}/`;
+}
 
-// A stub of the registry stands for the advisories, which change each day.
-async function checkTheVulnerabilityWarning(t, out, project) {
-  const stub = spawn(process.execPath, [join(ROOT, 'tests/advisory-registry.mjs')]);
-  try {
-    const [port] = await once(stub.stdout, 'data');
-    const stubAnswering = (kind) => `http://127.0.0.1:${String(port).trim()}/${kind}/`;
-    const refusing = 'http://127.0.0.1:9/';
-    const auditEnv = (registry, githubActions) => ({
+const AUDIT_FAILED =
+  'npm audit failed. For each vulnerability it lists: run npm audit fix, which installs a fixed' +
+  ' version that package.json allows; else write a fixed version in package.json, in overrides' +
+  ' for a package that only another one brings; else remove or replace the package that brings' +
+  ' it. On a registry error or a timeout, run make vulnerabilities again.';
+
+async function checkTheAudit(t, out, project) {
+  const [low, moderate, silent] = await Promise.all(
+    ['low', 'moderate', 'silent'].map((answer) => advisoryRegistry(t, answer)),
+  );
+  // A cache of its own: npm keeps what it read of an advisory, which a made-up one must not reuse.
+  const audit = (target, registry, githubActions = '') => {
+    const env = {
       ...process.env,
       npm_config_registry: registry,
       npm_config_cache: join(out, 'npm-cache'),
       GITHUB_ACTIONS: githubActions,
-    });
-    const saidBy = (registry, githubActions = '') => {
-      const env = auditEnv(registry, githubActions);
-      const { ok, output } = outcome('make', ['-s', '-C', project, 'vulnerabilities'], { env });
-      assert.ok(ok, output);
-      return output;
     };
-    await t.test(
-      'make gate passes with a known vulnerability, and says how many, how severe and how to see them',
-      () => {
-        const env = auditEnv(stubAnswering('advisories'), '');
-        const { ok, output } = outcome('make', ['-s', '-C', project, 'gate'], { env });
-        assert.ok(ok, output);
-        assert.ok(output.split('\n').includes(FOUND), output);
-      },
-    );
-    await t.test(
-      'make vulnerabilities says in one line that npm audit found none, or could not run',
-      () => {
-        assert.equal(saidBy(stubAnswering('none')), `${FOUND_NONE}\n`);
-        assert.equal(saidBy(refusing), `${NOT_RUN}\n`);
-      },
-    );
-    // npm alone waits 75 s or more on an address that never answers, and 300 s on this stub.
-    await t.test(
-      'make vulnerabilities gives up on a registry that never answers after 10 s',
-      () => {
-        const start = Date.now();
-        assert.equal(saidBy(stubAnswering('silent')), `${NOT_RUN}\n`);
-        const seconds = (Date.now() - start) / 1000;
-        assert.ok(seconds < 20, `${seconds} s`);
-      },
-    );
-    await t.test('in GitHub Actions, each warning is a ::warning:: workflow command', () => {
-      assert.equal(saidBy(stubAnswering('advisories'), 'true'), `::warning::${FOUND}\n`);
-      assert.equal(saidBy(refusing, 'true'), `::warning::${NOT_RUN}\n`);
-      assert.equal(saidBy(stubAnswering('none'), 'true'), `${FOUND_NONE}\n`);
-    });
-  } finally {
-    stub.kill();
-  }
+    const { ok, output } = outcome('make', ['-s', '-C', project, target], { env });
+    return { ok, output, lines: output.split('\n') };
+  };
+  await t.test(
+    'make gate fails on a dependency with a known vulnerability of moderate severity, and says what to do',
+    () => {
+      const { ok, output, lines } = audit('gate', moderate);
+      assert.ok(!ok, output);
+      assert.ok(lines.includes('Severity: moderate'), output);
+      assert.ok(lines.includes(AUDIT_FAILED), output);
+    },
+  );
+  await t.test('make vulnerabilities passes a known vulnerability of low severity', () => {
+    const { ok, output, lines } = audit('vulnerabilities', low);
+    assert.ok(ok, output);
+    assert.ok(lines.includes('1 low severity vulnerability'), output);
+  });
+  await t.test('make vulnerabilities fails when npm audit cannot reach the registry', () => {
+    const { ok, output, lines } = audit('vulnerabilities', 'http://127.0.0.1:9/');
+    assert.ok(!ok, output);
+    assert.ok(lines.includes(AUDIT_FAILED), output);
+  });
+  // npm alone waits 75 s or more on an address that never answers, and 300 s on this stub.
+  await t.test('make vulnerabilities fails on a registry that never answers, after 10 s', () => {
+    const start = Date.now();
+    const { ok, output, lines } = audit('vulnerabilities', silent);
+    const seconds = (Date.now() - start) / 1000;
+    assert.ok(!ok, output);
+    assert.ok(lines.includes(AUDIT_FAILED), output);
+    assert.ok(seconds < 20, `${seconds} s`);
+  });
+  await t.test('in GitHub Actions, the failure is an ::error:: workflow command', () => {
+    const { lines, output } = audit('vulnerabilities', moderate, 'true');
+    assert.ok(lines.includes(`::error::${AUDIT_FAILED}`), output);
+  });
 }
 
 const PRIVATE_PACKAGE = { name: '@example/greeting', version: '1.0.0' };
@@ -658,7 +667,7 @@ async function checkAPackageFromAPrivateRegistry(t, out, project) {
       env: npmEnv(out, { NODE_AUTH_TOKEN: token }),
     });
     await t.test(
-      "the Gate action's install, with the token in NODE_AUTH_TOKEN, installs a package that .npmrc maps to a private registry",
+      "make gate's install, with the token in NODE_AUTH_TOKEN, installs a package that .npmrc maps to a private registry",
       () => {
         const { ok, output } = freshInstall(consumer, npmEnv(out, { NODE_AUTH_TOKEN: token }));
         assert.ok(ok, output);
@@ -1103,6 +1112,23 @@ async function checkEachLeg(t, project) {
       assert.ok(readFileSync(join(project, 'src/app/case.ts'), 'utf8').includes('import type {'));
     });
   });
+  // npm resolves a range to its newest version, but a project's lockfile may hold any it allows.
+  await t.test(
+    'make lint-check passes with the lowest @eslint-react/eslint-plugin that package.json allows',
+    () => {
+      const plugin = '@eslint-react/eslint-plugin';
+      const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+      const lowest = manifest.devDependencies[plugin].replace(/^\^/, '');
+      run('npm', ['install', '--no-save', `${plugin}@${lowest}`], { cwd: project });
+      try {
+        assertMakes(project, 'lint-check');
+        const installed = join(project, 'node_modules', plugin, 'package.json');
+        assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
+      } finally {
+        run('npm', ['ci'], { cwd: project });
+      }
+    },
+  );
   const wrong = "export const count: number = 'three';\n";
   await t.test('make typecheck fails on a type error', () => {
     withFiles(project, { 'src/app/case.ts': wrong }, () => assertFails(project, 'typecheck'));
@@ -1908,11 +1934,8 @@ async function checkTheHarnessAgainstARender(t, out, agentic) {
   const render = join(out, 'self');
   copier('copy', '--vcs-ref', 'HEAD', '--data-file', answers, agentic, render);
   await t.test("this repository's harness matches a render of its agentic answers", () => {
-    // template-agentic seeds these once (_skip_if_exists), so they are the project's.
-    const seeded = ['.claude/memory/MEMORY.md', 'renovate.json'];
-    const owned = files(render, '.copier-answers.agentic.yaml').filter(
-      (file) => !seeded.includes(file),
-    );
+    // template-agentic seeds renovate.json once (_skip_if_exists), so it is the project's.
+    const owned = files(render, '.copier-answers.agentic.yaml', 'renovate.json');
     assert.deepEqual(
       owned.filter((file) => !sameBytes(join(render, file), join(ROOT, file))),
       [],

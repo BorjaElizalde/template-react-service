@@ -7,13 +7,17 @@ def blockers: [.blockedBy.nodes[] | select(.state == "OPEN") | "#\(.number)"] | 
 def parked: select(any(.labels[]; .name == "backlog"))
   | [.comments[].body | select(startswith("Parked:")) | sub("^Parked: *"; "")] | last // "no reason given";
 
-# A parent issue holds no work of its own: its sub-issues hold the work.
-def parent: select(.subIssuesSummary.total > 0) | "a parent: start its sub-issues";
+def parent($label):
+  select($label != "" and all(.labels[]; .name != $label) and .subIssuesSummary.total > 0)
+  | "a parent: start its sub-issues";
 
-def issue_holds: "issue \(.number) is " + (parent, "blocked by " + blockers, "parked: " + parked);
+def issue_holds($label):
+  "issue \(.number) is " + (parent($label), "blocked by " + blockers, "parked: " + parked);
 
+# A sub-issue of a listed issue is a piece of that issue's stack, which the issue's task builds.
 def backlog_lines($tasks):
-  [sort_by(.number)[] | select(.number | IN($tasks[]) | not)
+  map(.number) as $listed
+  | [sort_by(.number)[] | select(.number | IN($tasks[]) | not) | select(.parent.number | IN($listed[]) | not)
     | [parked] as $parked | ($parked + ["blocked by " + blockers]) as $holds
     | {heading: (if $parked != [] then "Parked" elif $holds != [] then "Blocked" else "Ready" end),
       line: (["#\(.number) \(.title)", ($holds | select(. != []) | join("; "))] | join(": "))}]
@@ -23,9 +27,6 @@ def backlog_lines($tasks):
 # $other joined in the way Claude Code joins its settings files.
 def merge($other): reduce ($other | to_entries[]) as {key: $key, value: $value} (.;
   .[$key] |= if type == "object" then merge($value) elif type == "array" then . + $value else $value end);
-
-def session_settings($mode; $memory; $project):
-  .autoMemoryDirectory = $memory | if $mode == "design" then del(.hooks.Stop) end | merge($project);
 
 def pr_line:
   if length == 0 then "no PR" else .[0]

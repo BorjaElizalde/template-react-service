@@ -19,7 +19,8 @@ function steps(file) {
 }
 
 const command = (step) => /^ *run: (.+)$/m.exec(step)?.[1];
-const tokenVariable = (step) => /^ *(\w+): \$\{\{ github\.token \}\}$/m.exec(step)?.[1];
+const tokenVariables = (step) =>
+  [...step.matchAll(/^ *(\w+): \$\{\{ github\.token \}\}$/gm)].map(([, name]) => name);
 
 test("this repository's Gate runs the one a project gets, and pins none of its actions again", () => {
   const own = actionsUsed('.github/actions/gate/action.yaml');
@@ -29,15 +30,23 @@ test("this repository's Gate runs the one a project gets, and pins none of its a
   assert.deepEqual(pinnedTwice, []);
 });
 
-test("the shipped Gate installs with the job's token in NODE_AUTH_TOKEN, and gives it to no other step", () => {
+test("the shipped Gate gives the job's token to make gate, its one command, in NODE_AUTH_TOKEN alone", () => {
   const all = steps(SHIPPED);
-  assert.deepEqual(all.map(command).filter(Boolean), [
-    'make node_modules/.package-lock.json',
-    'make gate',
-  ]);
   const given = all.filter((step) => step.includes('github.token'));
   assert.deepEqual(
-    given.map((step) => [command(step), tokenVariable(step)]),
-    [['make node_modules/.package-lock.json', 'NODE_AUTH_TOKEN']],
+    given.map((step) => [command(step), tokenVariables(step)]),
+    [['make gate', ['NODE_AUTH_TOKEN']]],
   );
+  assert.deepEqual(all.map(command).filter(Boolean), ['make gate']);
 });
+
+// This repository's Gate runs the shipped action, so in GitHub Actions this test runs under its
+// make gate. Skipped elsewhere, where no job gives a token. Tried a token that the render test sets
+// for a project's make gate, but only a run of the action shows that the action gives one.
+test(
+  "in GitHub Actions, the tests make gate runs read the job's token from NODE_AUTH_TOKEN",
+  { skip: !process.env.GITHUB_ACTIONS && 'only a GitHub Actions job has a token to give' },
+  () => {
+    assert.ok(process.env.NODE_AUTH_TOKEN, 'make gate runs without NODE_AUTH_TOKEN');
+  },
+);
