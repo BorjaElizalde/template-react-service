@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 
 import { TS_CHECK, TS_LOOSE, addedTo, changedSetting, unreadLoosenings } from './config.mjs';
 import { covers, uncovered } from './paths.mjs';
+import { CODE_EXTENSIONS } from './source.mjs';
 import {
   at,
   branchReadings,
@@ -83,19 +84,35 @@ export function* nameList(edit, name, before, after) {
 
 // A list of paths the tool reads: it loosens when it stops covering a path it covered before,
 // whichever file the list comes from.
-export function* readList(edit, name, before, after) {
+export function* readList(edit, name, before, after, cover = covers) {
   const now = items(after);
   const patterns = now.map((each) => each.value).filter((each) => typeof each === 'string');
   const kept = new Set(now.map(canonical));
   const lost = items(before).some((item) =>
     typeof item.value === 'string'
-      ? uncovered([item.value], patterns).length > 0
+      ? uncovered([item.value], patterns, cover).length > 0
       : !kept.has(canonical(item)),
   );
   if (lost) {
     const added = addedTo(edit, after, ...now);
     yield changedSetting(edit, added, [before, ...items(before)], name, after);
   }
+}
+
+// A list of paths the tool reads as code, as coverage does: it loosens when it stops covering
+// code it covered before.
+function* codeList(edit, name, before, after) {
+  yield* readList(edit, name, before, after, coversCode);
+}
+
+// A path whose kind is not code holds no code to lose. A path that names no kind, such as
+// `src/*`, stands for a file of each kind of code.
+function coversCode(patterns, path) {
+  const extension = /\.(\w+)$/.exec(posix.basename(path))?.[1];
+  if (extension === undefined) {
+    return CODE_EXTENSIONS.every((each) => covers(patterns, `${path}.${each}`));
+  }
+  return !CODE_EXTENSIONS.includes(extension) || covers(patterns, path);
 }
 
 // A setting with one value, judged by whether its value after the edit is looser than before.
@@ -281,7 +298,7 @@ function* projects(list, earlier, namePath) {
 function* testSettings(prefix, test) {
   yield [`${prefix}include`, readList, at(test, 'include') ?? VITEST_INCLUDE];
   yield [`${prefix}exclude`, skipList, at(test, 'exclude')];
-  yield [`${prefix}coverage.include`, readList, at(test, 'coverage', 'include')];
+  yield [`${prefix}coverage.include`, codeList, at(test, 'coverage', 'include')];
   yield [`${prefix}coverage.exclude`, skipList, at(test, 'coverage', 'exclude')];
   yield [
     `${prefix}coverage.ignoreClassMethods`,

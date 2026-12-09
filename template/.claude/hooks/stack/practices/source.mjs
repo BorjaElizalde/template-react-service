@@ -34,6 +34,9 @@ const SCRIPT_KINDS = {
   json: 'JSON',
   jsonc: 'JSON',
 };
+export const CODE_EXTENSIONS = Object.keys(SCRIPT_KINDS).filter(
+  (extension) => SCRIPT_KINDS[extension] !== 'JSON',
+);
 
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
