@@ -1,3 +1,5 @@
+<!-- This README says only what a person runs, edits and deletes to use the template. How a
+template file works inside goes in that file's header comment. -->
 # template-react-service
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a React
@@ -68,11 +70,11 @@ commit it.
 
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
-`renovate.json`, `.claude/memory/MEMORY.md` and `.claude/settings.project.json`. A first copy keeps
-the ones the repository already has. When an update brings a target that the `Makefile` already
-has, delete the `Makefile`'s. A `vitest.config.ts` that does not import `vitest.base.ts` gets no
-later change to the Vitest settings the template shares: write it as the template's
-`vitest.config.ts`, with the project's own settings in the second argument of `mergeConfig`.
+`renovate.json` and `.claude/settings.project.json`. A first copy keeps the ones the repository
+already has. When an update brings a target that the `Makefile` already has, delete the
+`Makefile`'s. A `vitest.config.ts` that does not import `vitest.base.ts` gets no later change to
+the Vitest settings the template shares: write it as the template's `vitest.config.ts`, with the
+project's own settings in the second argument of `mergeConfig`.
 
 Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
 [Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
