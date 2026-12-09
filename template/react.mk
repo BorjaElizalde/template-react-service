@@ -1,6 +1,10 @@
 # From the react-service template: change the template, not this copy.
 # The gate, included by the project's Makefile: /gate and CI run make gate.
 # The include is here, not in the project's Makefile, which an update never changes.
+# A clone runs nothing extra for its setup. Each setup step it needs, such as the commit hooks, is
+# a prerequisite of the target that runs when the need arises, here claude, so nobody has to
+# remember to run it. The gate runs no setup step: there it would repeat at each run, and run in
+# CI too, which needs none of it.
 include .claude/agentic.mk
 
 BIN := node_modules/.bin
@@ -85,24 +89,22 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
-# In GitHub Actions, a line that starts with ::warning:: shows as an annotation on the run.
-ANNOTATION := $(if $(GITHUB_ACTIONS),::warning::)
-# npm's --fetch-timeout leaves the connection to the OS, which gives up on a registry that never
-# answers after 75 s or more, so Node stops the audit after 10 s.
-AUDIT := node -e "require('node:child_process').spawnSync('npm', ['audit'], \
-  { stdio: 'inherit', timeout: 10_000 })"
+# In GitHub Actions, a line that starts with ::error:: shows as an annotation on the run.
+ANNOTATION := $(if $(GITHUB_ACTIONS),::error::)
+# Runs the command after it, and fails it after 10 s. npm's --fetch-timeout leaves the connection
+# to the OS, which gives up on a registry that never answers after 75 s or more.
+WITHIN_10_S := node -e "const [command, ...args] = process.argv.slice(1); \
+  process.exitCode = require('node:child_process').spawnSync(command, args, \
+  { stdio: 'inherit', timeout: 10_000 }).status ?? 1"
 
-# The audit only warns: npm audit fails on a new advisory, on an advisory with no fix and on a
-# registry error, and no PR causes any of them. Tried failing the gate on an advisory at
-# --audit-level=moderate, but that fails a PR that changes no dependency.
-vulnerabilities: package-lock.json ## Warn of each dependency with a known vulnerability.
-	@summary="$$($(AUDIT) 2>/dev/null | grep -E '^(found )?[0-9]+ .*vulnerabilit')"; \
-	  case "$$summary" in \
-	    "found 0 vulnerabilities") echo "npm audit $$summary" ;; \
-	    "") echo "$(ANNOTATION)npm audit could not run, so no dependency was checked:" \
-	      "run npm audit to see why" ;; \
-	    *) echo "$(ANNOTATION)npm audit found $$summary: run npm audit for the detail" ;; \
-	  esac
+# The audit reads the advisories of the day, so a new one fails the next PR, whatever it changes.
+# A registry error fails it too: an audit that could not run checked no dependency.
+vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerability of moderate severity or above, with npm audit.
+	@$(WITHIN_10_S) npm audit --audit-level=moderate || { echo "$(ANNOTATION)npm audit failed." \
+	  "For each vulnerability it lists: run npm audit fix, which installs a fixed version that" \
+	  "package.json allows; else write a fixed version in package.json, in overrides for a package" \
+	  "that only another one brings; else remove or replace the package that brings it. On a" \
+	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
 gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
 	@echo "All gate checks passed!"
