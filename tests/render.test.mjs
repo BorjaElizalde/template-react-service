@@ -416,7 +416,7 @@ async function checkACopyOfTheNewestRelease(t, out, agentic, versions, project) 
       for (const answer of ['_commit: v1', 'worktree_root: ../trees', 'package_name: web-app']) {
         assert.ok(answers.includes(answer), answer);
       }
-      const fromAgentic = ['renovate.json', '.claude/memory/MEMORY.md', '.claude/agentic.mk'];
+      const fromAgentic = ['renovate.json', '.claude/agentic.mk'];
       const changed = fromAgentic.filter(
         (file) => !sameBytes(join(project, file), join(agentic, 'template', file)),
       );
@@ -1934,11 +1934,8 @@ async function checkTheHarnessAgainstARender(t, out, agentic) {
   const render = join(out, 'self');
   copier('copy', '--vcs-ref', 'HEAD', '--data-file', answers, agentic, render);
   await t.test("this repository's harness matches a render of its agentic answers", () => {
-    // template-agentic seeds these once (_skip_if_exists), so they are the project's.
-    const seeded = ['.claude/memory/MEMORY.md', 'renovate.json'];
-    const owned = files(render, '.copier-answers.agentic.yaml').filter(
-      (file) => !seeded.includes(file),
-    );
+    // template-agentic seeds renovate.json once (_skip_if_exists), so it is the project's.
+    const owned = files(render, '.copier-answers.agentic.yaml', 'renovate.json');
     assert.deepEqual(
       owned.filter((file) => !sameBytes(join(render, file), join(ROOT, file))),
       [],

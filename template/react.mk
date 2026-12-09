@@ -1,6 +1,10 @@
 # From the react-service template: change the template, not this copy.
 # The gate, included by the project's Makefile: /gate and CI run make gate.
 # The include is here, not in the project's Makefile, which an update never changes.
+# A clone runs nothing extra for its setup. Each setup step it needs, such as the commit hooks, is
+# a prerequisite of the target that runs when the need arises, here claude, so nobody has to
+# remember to run it. The gate runs no setup step: there it would repeat at each run, and run in
+# CI too, which needs none of it.
 include .claude/agentic.mk
 
 BIN := node_modules/.bin
