@@ -31,6 +31,11 @@ Shared query options live in `src/shared/api/queries/`, a feature's query option
   if (isPending) return <PageSkeleton />;
   ```
 
+- In the combined flag, count a query that `enabled` can turn off only while it is on, as in
+  `isPending: first.isPending || (showSecond && second.isPending)`, where `showSecond` is the
+  value `enabled` reads. A query that is off and has no cached data stays `isPending`, so the page
+  would keep its skeleton for every user the query is off for
+
 ## Cache tiers
 
 - Pick a tier from `cacheTiers.ts` and spread it. Never write a raw `staleTime` or `gcTime`: the
