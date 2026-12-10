@@ -1114,7 +1114,7 @@ cases(
       'vitest.base.ts, the coverage include removed',
       STOP,
       'vitest.base.ts',
-      "      include: ['src/**'],\n",
+      "      include: ['src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],\n",
       '',
     ],
     [
@@ -1141,7 +1141,12 @@ cases(
 
 const SEEDED_VITEST = templateFile('vitest.config.ts');
 // The settings of vitest.base.ts as one whole config, as an older release seeds them.
-const WHOLE_VITEST = templateFile('vitest.base.ts').replace(/^(\/\/.*\n)+/, '');
+const WHOLE_VITEST = templateFile('vitest.base.ts').replace(/^\s*\/\/.*\n/gm, '');
+// A whole config of a project's own, whose coverage reads every file in src/.
+const OWN_WHOLE_VITEST =
+  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n" +
+  "  test: {\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
+  "    coverage: { provider: 'v8', include: ['src/**'] },\n  },\n});\n";
 const withOwn = (test) =>
   SEEDED_VITEST.replace('defineConfig({})', `defineConfig({ test: ${test} })`);
 const overBase = (setting) =>
@@ -1154,6 +1159,12 @@ cases(
     ['the seeded file, written new', SILENT, SEEDED_VITEST, ''],
     ['a whole config rewritten in the seeded form', SILENT, SEEDED_VITEST, WHOLE_VITEST],
     ['the seeded form rewritten as a whole config', SILENT, WHOLE_VITEST, SEEDED_VITEST],
+    [
+      'a whole config whose coverage reads every file in src/, rewritten in the seeded form',
+      SILENT,
+      SEEDED_VITEST,
+      OWN_WHOLE_VITEST,
+    ],
     [
       'a setup file of its own',
       SILENT,
@@ -1192,6 +1203,18 @@ cases(
       'the coverage include replaced',
       STOP,
       overBase("coverage: { provider: 'v8', include: ['src/app/**'] }"),
+      SEEDED_VITEST,
+    ],
+    [
+      'the coverage include narrowed to TypeScript',
+      STOP,
+      overBase("coverage: { provider: 'v8', include: ['src/**/*.{ts,tsx}'] }"),
+      SEEDED_VITEST,
+    ],
+    [
+      'the coverage include narrowed to leave out .js',
+      STOP,
+      overBase("coverage: { provider: 'v8', include: ['src/**/*.{ts,tsx,mts,cts,jsx,mjs,cjs}'] }"),
       SEEDED_VITEST,
     ],
   ],

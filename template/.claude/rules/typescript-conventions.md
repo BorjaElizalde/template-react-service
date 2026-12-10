@@ -16,6 +16,10 @@ paths:
 - Correctness must not depend on memoization otherwise. A callback that needs stable identity
   only to stop an effect from looping shows that the effect has the wrong dependency or the wrong
   task
+- A `useState` initializer only reads: a step that changes something outside, such as clearing
+  the storage it read, goes in an effect. React can call the initializer again for the same mount,
+  under `<StrictMode>` or when a child suspends during the first render, and keep the result of
+  any call
 
 ## Comments and doc comments
 
@@ -64,6 +68,9 @@ paths:
 - Fix each copy jscpd lists in this order: first delete the copy that should not exist; else call
   the code's existing owner; extract a shared function only last. Never extract a helper only to
   pass jscpd
+- When you extract a shared function, move only the identical lines into it. Keep each copy's
+  named function as an entry point that holds what differs and calls the shared one: a reader
+  finds each behavior by its name
 - Keep both copies only when they look alike but change for different reasons. Then the copy goes
   between `// jscpd:ignore-start` and `// jscpd:ignore-end`, with its reason in the form a skipped
   check's reason takes

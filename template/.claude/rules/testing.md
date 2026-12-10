@@ -11,6 +11,9 @@ paths:
 - A test is worth its upkeep only when it protects behavior a consumer sees, or a public
   technical contract, and no other test already covers it. Drive the contract through its public
   boundary
+- A util with one consumer has no public boundary of its own, so test it through that consumer. A
+  unit test of the util is worth its upkeep only when its inputs combine in more ways than the
+  consumer's tests can drive, such as date ranges
 - A test must survive a refactor that changes no behavior. An assertion that can fail while every
   consumer sees the same behavior is tied to the implementation
 - A bug fix comes with a test that fails without the fix, and that asserts the failure the user
