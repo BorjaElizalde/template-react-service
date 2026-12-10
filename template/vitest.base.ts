@@ -22,7 +22,8 @@ export default mergeConfig(
       allowOnly: false,
       coverage: {
         provider: 'v8',
-        include: ['src/**'],
+        // Vitest parses each file that include matches, and logs a stack for each that is not code.
+        include: ['src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
       },
     },
   }),

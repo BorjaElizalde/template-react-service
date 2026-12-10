@@ -1265,6 +1265,31 @@ async function checkEachLeg(t, project) {
       assert.deepEqual(passed, []);
     },
   );
+  // Vitest's coverage parses each file that coverage.include matches as code. It logs a file it
+  // cannot parse with a stack, and leaves the file out of the report.
+  await t.test('make test covers each kind of code in src/, and parses no other file there', () => {
+    const code = Object.fromEntries(
+      ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs'].map((extension) => [
+        `src/app/module.${extension}`,
+        FORMATTED,
+      ]),
+    );
+    const notCode = {
+      'src/content/notes.md': '# Notes\n',
+      'src/api/user.graphql': 'query User {\n  name\n}\n',
+    };
+    const { ok, output } = withFiles(project, { ...code, ...notCode }, () =>
+      outcome('make', ['-s', '-C', project, 'test']),
+    );
+    assert.ok(ok, output);
+    assert.ok(!output.includes('Failed to parse'), output);
+    const report = JSON.parse(readFileSync(join(project, 'coverage/coverage-final.json'), 'utf8'));
+    const reported = new Set(Object.keys(report).map((file) => relative(project, file)));
+    assert.deepEqual(
+      Object.keys(code).filter((file) => !reported.has(file)),
+      [],
+    );
+  });
 }
 
 async function checkABuildConfig(t, project) {
