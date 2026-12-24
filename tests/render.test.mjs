@@ -2094,9 +2094,9 @@ function withLowest(project, name, check) {
   const lowest = manifest.devDependencies[name].replace(/^\^/, '');
   run('npm', ['install', '--no-save', `${name}@${lowest}`], { cwd: project });
   try {
+    check();
     const installed = join(project, 'node_modules', name, 'package.json');
     assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
-    return check();
   } finally {
     run('npm', ['ci'], { cwd: project });
   }
