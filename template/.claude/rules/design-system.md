@@ -4,6 +4,7 @@ paths:
   - "src/**/*.css"
   - "src/**/messages*.ts"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Design system (visual language, accessibility, copy)
 

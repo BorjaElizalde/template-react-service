@@ -3,6 +3,7 @@ paths:
   - "tests/**"
   - "e2e/**"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Testing conventions
 

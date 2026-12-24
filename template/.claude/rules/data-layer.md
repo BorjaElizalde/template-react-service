@@ -5,6 +5,7 @@ paths:
   - "src/**/api/queries/**"
   - "src/**/hooks/mutations/**"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Data layer (TanStack Query v5)
 

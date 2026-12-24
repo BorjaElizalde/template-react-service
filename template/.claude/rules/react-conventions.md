@@ -1,3 +1,5 @@
+[//]: # (From the react-service template: change the template, not this copy.)
+
 # React service conventions
 
 These conventions load in every session, since a rule with paths cannot load for a file that does

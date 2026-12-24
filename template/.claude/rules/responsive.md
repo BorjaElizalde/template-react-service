@@ -4,6 +4,7 @@ paths:
   - "src/**/*Desktop.tsx"
   - "src/shared/hooks/useIsMobile.ts"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Responsive architecture
 
