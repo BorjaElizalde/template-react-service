@@ -62,6 +62,14 @@ tester.run('mobile-import-discipline', reactService.rules['mobile-import-discipl
         export const child = useCompactLayout() ? ChildMobile : null;
       `,
     ),
+    at(
+      PARENT,
+      `
+        import { useIsMobile } from '@features/example/useIsMobile';
+        import { ChildMobile } from '@features/example/ChildMobile';
+        export const child = useIsMobile() ? ChildMobile : null;
+      `,
+    ),
     at(PARENT, `import type { MobileProps } from '@features/example/ChildMobile';`),
     at(PARENT, `import { type MobileProps } from '@features/example/ChildMobile';`),
     at(PARENT, `const child = import('@features/example/ChildMobile');`),
