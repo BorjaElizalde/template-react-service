@@ -119,7 +119,6 @@ tester.run('feature-boundaries', reactService.rules['feature-boundaries'], {
     at('src/shared/x.ts', `import type { T } from '@features/a/types';`),
     at('src/features/a/X.tsx', `import type { T } from '@app/routes';`),
     at('src/features/a/X.tsx', `export type { T } from '@features/b/types';`),
-    at('src/features/a/X.tsx', `import { type T } from '@features/b/types';`),
   ],
   invalid: [
     {
@@ -132,6 +131,10 @@ tester.run('feature-boundaries', reactService.rules['feature-boundaries'], {
     },
     {
       ...at('src/features/a/X.tsx', `import { Y } from '@features/b/Y';`),
+      errors: [{ messageId: 'crossFeature' }],
+    },
+    {
+      ...at('src/features/a/X.tsx', `import { type T } from '@features/b/types';`),
       errors: [{ messageId: 'crossFeature' }],
     },
     {
@@ -172,6 +175,7 @@ tester.run('no-nodejs-modules', reactService.rules['no-nodejs-modules'], {
     { code: `export { Buffer } from 'node:buffer';`, errors: nodeModule('node:buffer') },
     { code: `export * from 'node:path';`, errors: nodeModule('node:path') },
     { code: `const crypto = import('node:crypto');`, errors: nodeModule('node:crypto') },
+    { code: 'const crypto = import(`node:crypto`);', errors: nodeModule('node:crypto') },
   ],
 });
 

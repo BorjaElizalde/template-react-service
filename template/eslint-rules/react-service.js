@@ -3,11 +3,15 @@
 import { isBuiltin } from 'node:module';
 
 const IMPORT =
-  ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.type='Literal']";
+  ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression):matches([source.type='Literal'], [source.expressions.length=0])";
+
+// A dynamic import may name its module in backticks.
+const sourceOf = ({ source }) =>
+  source.type === 'TemplateLiteral' ? source.quasis[0].value.cooked : String(source.value);
 
 const isType = (node) => node.importKind === 'type' || node.exportKind === 'type';
 
-// The build erases an import that names only types.
+// Such an import gives the code no value, but verbatimModuleSyntax makes the build load its module.
 const importsOnlyTypes = (node) =>
   isType(node) || (node.specifiers?.length > 0 && node.specifiers.every(isType));
 
@@ -194,7 +198,7 @@ const reactService = {
 
         return {
           [IMPORT](node) {
-            if (!importsOnlyTypes(node)) check(node, String(node.source.value));
+            if (!isType(node)) check(node, sourceOf(node));
           },
         };
       },
@@ -214,7 +218,7 @@ const reactService = {
       create(context) {
         return {
           [IMPORT](node) {
-            const source = String(node.source.value);
+            const source = sourceOf(node);
             if (isBuiltin(source) && !importsOnlyTypes(node)) {
               context.report({ node, messageId: 'nodeModule', data: { source } });
             }
