@@ -98,9 +98,10 @@ export function* stopUnreadJson(edit) {
   if (!isJson(edit.old) || isJson(edit.new)) return;
   yield stop(
     'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). jscpd reads' +
-      ` ${edit.rel} only as plain JSON, and after this edit it is not, so jscpd would run with its` +
-      ' defaults, which pass any copy. Write it as plain JSON, with no comment and no trailing' +
-      ' comma; a reason goes in an item of its "//" list.',
+      ` ${edit.rel} only as plain JSON, and after this edit it is not, so make duplication would` +
+      ' check no copy: jscpd passes any copy or fails every run, by its version. Write it as' +
+      ' plain JSON, with no comment and no trailing comma; a reason goes in an item of its "//"' +
+      ' list.',
   );
 }
 

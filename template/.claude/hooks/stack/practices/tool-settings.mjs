@@ -333,7 +333,7 @@ function* runSettings(prefix, project) {
   yield [`${prefix}retries`, count, at(project, 'retries')];
 }
 
-// .jscpd.json. A threshold is not judged: with an exitCode, jscpd 5.4.3 fails on any copy.
+// .jscpd.json. A threshold is not judged: with an exitCode, jscpd fails on any copy.
 function* jscpdSettings(config) {
   yield ['ignore', skipList, at(config, 'ignore')];
   yield ['ignorePattern', nameList, at(config, 'ignorePattern')];
