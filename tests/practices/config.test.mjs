@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import {
   REMIND,
@@ -10,6 +9,7 @@ import {
   cases,
   editCall,
   says,
+  templateFile,
   writeCall,
 } from './guard.mjs';
 
@@ -1047,9 +1047,6 @@ cases(
   ],
   (want, old, fresh) => answers(editCall(PLAYWRIGHT, old, fresh, ASSIGNED_PLAYWRIGHT), want),
 );
-
-const templateFile = (rel) =>
-  readFileSync(new URL(`../../template/${rel}`, import.meta.url), 'utf8');
 
 cases(
   "a template base file, judged as the file's own",

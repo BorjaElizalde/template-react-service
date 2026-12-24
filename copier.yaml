@@ -16,6 +16,13 @@ _skip_if_exists:
   - knip.js
   - vitest.config.ts
 
+# Copier renders each pattern with the answers; one that renders empty excludes nothing.
+_exclude:
+  - "{% if 'design-system' not in parts %}.claude/rules/design-system.md{% endif %}"
+  - "{% if 'data-layer' not in parts %}.claude/rules/data-layer.md{% endif %}"
+  - "{% if 'translations' not in parts %}.claude/rules/translations.md{% endif %}"
+  - "{% if 'observability' not in parts %}.claude/rules/observability.md{% endif %}"
+
 # Copier prints it after each copy, and cannot tell whether the folder held files before it.
 _message_after_copy: >-
   If this folder held files before this copy, finish the copy by hand, as "A first copy into a
@@ -28,6 +35,19 @@ package_name:
   # _copier_answers holds only answers to questions, so a branch's --data issues_repo is not in it.
   validator: >-
     {% if 'issues_repo' not in _copier_answers %}Copy a release tag: a branch holds no template-agentic, which a release bundles{% elif not package_name or package_name | lower != package_name or ' ' in package_name or '/' in package_name or package_name[0] in '._' %}Give the package name in lowercase, with no space or slash, and no leading dot or underscore{% endif %}
+
+# Each value is the name of the rule file it brings.
+parts:
+  type: str
+  help: The parts the app has, beyond the React layer every project gets (a small app may pick none)
+  multiselect: true
+  choices:
+    A design system, with Tailwind tokens and a Heading component: design-system
+    Server data, with TanStack Query: data-layer
+    Copy in a messages catalog, for more than one language: translations
+    Error reports to Sentry: observability
+  # Every part, so an update gives a project copied before this question every rule it had.
+  default: [design-system, data-layer, translations, observability]
 
 # Copier takes this question whole, so it repeats template-agentic's type and help.
 gate_paths_ignore:

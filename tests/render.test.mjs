@@ -36,6 +36,14 @@ const TEMPLATE_BASES = [
   'vitest.base.ts',
 ];
 
+// Each part that copier.yaml asks about, with what only its rule file names.
+const PARTS = {
+  'data-layer': /TanStack|queryOptions|cacheTiers/,
+  'design-system': /Tailwind|design token|<Heading/,
+  observability: /Sentry/,
+  translations: /messages catalog|formatters/,
+};
+
 const APP = {
   'index.html':
     '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n' +
@@ -160,6 +168,29 @@ const LINT_VIOLATIONS = {
     `import { ChildMobile } from '@features/a/ChildMobile';\n\n${component('Parent', '<ChildMobile />')}`,
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
+};
+// Modules that the rules name, each beside its one consumer, as a new project first writes them.
+const FIRST_MODULES = {
+  'src/app/Heading.tsx':
+    "import type { ReactNode } from 'react';\n\n" +
+    'type Props = { level: 1 | 2 | 3; children: ReactNode };\n\n' +
+    'export function Heading({ level, children }: Props) {\n' +
+    '  const Tag = `h${level}` as const;\n  return <Tag>{children}</Tag>;\n}\n',
+  'src/app/logger.ts':
+    'export const logger = {\n  error(message: string): void {\n    console.error(message);\n' +
+    '  },\n};\n',
+  'src/app/Failure.tsx':
+    "import { Heading } from '@app/Heading';\nimport { logger } from '@app/logger';\n\n" +
+    "export function Failure() {\n  logger.error('failed');\n" +
+    '  return <Heading level={1}>Failed</Heading>;\n}\n',
+  'src/features/a/useIsMobile.ts':
+    "import { useState } from 'react';\n\nexport function useIsMobile(): boolean {\n" +
+    '  const [isMobile] = useState(() => window.innerWidth < 768);\n  return isMobile;\n}\n',
+  'src/features/a/ChildMobile.tsx': component('ChildMobile', '<p />'),
+  'src/features/a/Parent.tsx':
+    "import { ChildMobile } from '@features/a/ChildMobile';\n" +
+    "import { useIsMobile } from '@features/a/useIsMobile';\n\n" +
+    component('Parent', 'useIsMobile() ? <ChildMobile /> : <p />'),
 };
 // Correct lines that look like what a ban of eslint.base.js names, which ESLint must pass.
 const BAN_LOOKALIKES = {
@@ -360,6 +391,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkMakeClaude(t, out, project);
   await checkAProjectsOwnTarget(t, project);
   await checkEachLeg(t, project);
+  await checkEachPart(t, out, versions, project);
   await checkABuildConfig(t, project);
   await checkDuplication(t, project);
   await checkFileNames(t, project);
@@ -1310,6 +1342,92 @@ async function checkEachLeg(t, project) {
       [],
     );
   });
+}
+
+async function checkEachPart(t, out, versions, project) {
+  await t.test(
+    'a module that the rules name passes make lint-check and make placement beside its one consumer',
+    () => {
+      withFiles(project, FIRST_MODULES, () => {
+        assertMakes(project, 'lint-check');
+        assertMakes(project, 'placement');
+      });
+    },
+  );
+  const everyPart = Object.keys(PARTS);
+  const noPart = copyWithParts(out, versions, []);
+  const onePart = everyPart.map((part) => copyWithParts(out, versions, [part]));
+  await t.test('a copy gets the rules of the parts it picked, and none that names another', () => {
+    assertHasParts(noPart, []);
+    everyPart.forEach((part, at) => assertHasParts(onePart[at], [part]));
+    assertHasParts(project, everyPart);
+  });
+  symlinkSync(join(project, 'node_modules'), join(noPart, 'node_modules'));
+  await t.test('ESLint passes the first heading of a project with no part', () => {
+    const title = { 'src/app/Title.tsx': component('Title', '<h1>Orders</h1>') };
+    const reported = withFiles(noPart, title, () => rulesESLintReports(noPart, 'src'));
+    assert.deepEqual(reported, { 'src/app/Title.tsx': [] });
+  });
+  await t.test("ESLint passes another library's class names in a project with no part", () => {
+    const card = { 'src/app/Card.tsx': component('Card', "<p className='rounded bg-white' />") };
+    const reported = withFiles(noPart, card, () => rulesESLintReports(noPart, 'src'));
+    assert.deepEqual(reported, { 'src/app/Card.tsx': [] });
+  });
+  await t.test("eslint.base.js has the format of a project's Prettier settings", () => {
+    const settings = ['--config', join(project, '.prettierrc.yaml'), '--ignore-path', '/dev/null'];
+    const rendered = [project, noPart].map((copy) => join(copy, 'eslint.base.js'));
+    assertPasses(join(project, 'node_modules/.bin/prettier'), [
+      ...settings,
+      '--check',
+      ...rendered,
+    ]);
+  });
+  const [first] = onePart;
+  await t.test(
+    'an update that changes the parts brings the rules of one and deletes those of the other',
+    () => {
+      git(first, 'init', '-q');
+      commit(first, 'copy');
+      copier('update', '-a', ANSWERS, '--data', `parts=[${everyPart[1]}]`, { cwd: first });
+      assertHasParts(first, [everyPart[1]]);
+    },
+  );
+  await t.test('an update gives every part to a project whose answers hold no parts', () => {
+    const olderProject = copyWithParts(out, versions, everyPart);
+    const answers = join(olderProject, ANSWERS);
+    const text = readFileSync(answers, 'utf8');
+    writeFileSync(answers, text.replace(/^parts:\n(- .*\n)+/m, ''));
+    assert.notEqual(readFileSync(answers, 'utf8'), text);
+    git(olderProject, 'init', '-q');
+    commit(olderProject, 'copy');
+    copier('update', '--skip-answered', '-a', ANSWERS, { cwd: olderProject });
+    assertHasParts(olderProject, everyPart);
+  });
+}
+
+function copyWithParts(out, versions, parts) {
+  const copy = join(out, ['parts', ...parts].join('-'));
+  const answers = [...AGENTIC_ANSWERS, ...REACT_ANSWERS, '--data', `parts=[${parts}]`];
+  copier('copy', ...answers, versions, copy);
+  return copy;
+}
+
+function assertHasParts(project, parts) {
+  const ofTheTemplate = files(join(ROOT, 'template/.claude/rules'));
+  const dropped = Object.keys(PARTS).filter((part) => !parts.includes(part));
+  const rules = files(join(project, '.claude/rules')).filter((rule) =>
+    ofTheTemplate.includes(rule),
+  );
+  assert.deepEqual(
+    rules,
+    ofTheTemplate.filter((rule) => !dropped.includes(basename(rule, '.md'))),
+  );
+  const names = (rule, part) =>
+    PARTS[part].test(readFileSync(join(project, '.claude/rules', rule), 'utf8'));
+  assert.deepEqual(
+    rules.filter((rule) => dropped.some((part) => names(rule, part))),
+    [],
+  );
 }
 
 async function checkABuildConfig(t, project) {
