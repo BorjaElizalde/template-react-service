@@ -43,17 +43,17 @@ export const restrictedSyntax = [
   {
     selector: `${TO_LOCALE_STRING} ${LOCALES}`,
     message:
-      "Hardcoded locale in a toLocale* call. Pass the user's locale to the shared formatters in @shared/utils/formatters.",
+      'Hardcoded locale in a toLocale* call. Pass the locale from the one place in the app that holds it.',
   },
   {
     selector: `${INTL_CALL} ${LOCALES}`,
     message:
-      "Hardcoded locale in an Intl call. Format through the shared formatters in @shared/utils/formatters, and pass them the user's locale.",
+      'Hardcoded locale in an Intl call. Pass the locale from the one place in the app that holds it.',
   },
   {
     selector: `${TO_LOCALE_STRING}[arguments.length=0]`,
     message:
-      "A toLocale* call with no locale takes the browser's, not the user's. Pass the user's locale to the shared formatters in @shared/utils/formatters.",
+      "A toLocale* call with no locale takes the browser's. Pass the locale from the one place in the app that holds it.",
   },
   // A ban of the import by no-restricted-imports would also report `import * as React`.
   {
@@ -64,10 +64,12 @@ export const restrictedSyntax = [
     selector: `TSTypeReference[typeName.left.name='React'][typeName.right.name=${COMPONENT_TYPE}]`,
     message: NOT_A_COMPONENT_TYPE,
   },
+  {%- if 'design-system' in parts %}
   {
     selector: 'JSXOpeningElement[name.name=/^h[1-3]$/]',
-    message: 'Use <Heading level={1|2|3}> from @shared/components/Heading, not a raw h1/h2/h3.',
+    message: "Use the project's <Heading level={1|2|3}>, not a raw h1/h2/h3.",
   },
+  {%- endif %}
   {
     selector: "Property:matches([key.name='cacheTime'], [key.value='cacheTime'])",
     message: 'Use gcTime: TanStack Query v5 renamed cacheTime to gcTime.',
@@ -212,7 +214,9 @@ export default [
       'react-service/feature-boundaries': 'error',
       'react-service/mobile-import-discipline': 'error',
       'react-service/comment-discipline': 'error',
+      {%- if 'design-system' in parts %}
       'react-service/design-tokens': 'error',
+      {%- endif %}
       'react-service/no-barrel-files': 'error',
     },
   },
@@ -222,7 +226,7 @@ export default [
   { files: [JAVASCRIPT], rules: eslintReact.configs['disable-type-checked'].rules },
   // The logger is the one file that calls console and Sentry.captureException.
   {
-    files: ['src/shared/utils/logger.ts'],
+    files: ['src/**/logger.ts'],
     rules: {
       'no-console': 'off',
       'no-restricted-properties': 'off',

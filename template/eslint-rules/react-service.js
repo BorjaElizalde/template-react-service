@@ -100,7 +100,7 @@ const reactService = {
           .replace(/\.[^.]+$/, '');
         if (importerBase.endsWith('Mobile')) return {};
 
-        const RESPONSIVE_HOOK_SOURCE = '@shared/hooks/useIsMobile';
+        const isResponsiveHook = (source) => source.endsWith('/useIsMobile');
         const RESPONSIVE_HOOKS = new Set(['useIsMobile', 'useIsBelowLg']);
         const responsiveBindings = new Set();
         const mobileImports = [];
@@ -109,7 +109,7 @@ const reactService = {
         return {
           ImportDeclaration(node) {
             const source = String(node.source.value);
-            if (source === RESPONSIVE_HOOK_SOURCE && node.importKind !== 'type') {
+            if (isResponsiveHook(source) && node.importKind !== 'type') {
               for (const specifier of node.specifiers) {
                 if (specifier.type !== 'ImportSpecifier' || isType(specifier)) continue;
                 const imported =
@@ -125,7 +125,7 @@ const reactService = {
               .pop()
               .replace(/\.[^.]+$/, '');
             if (
-              source !== RESPONSIVE_HOOK_SOURCE &&
+              !isResponsiveHook(source) &&
               sourceBase.endsWith('Mobile') &&
               !importsOnlyTypes(node)
             ) {
@@ -269,8 +269,7 @@ const reactService = {
         };
       },
     },
-    // Mechanical half of the design-system rule in .claude/rules/; the judgment half (which token
-    // fits, capitalization) stays prose — no rule can pick a token.
+    // Mechanical half of the design-system rule in .claude/rules/: no lint rule can pick a token.
     'design-tokens': {
       meta: {
         type: 'problem',
