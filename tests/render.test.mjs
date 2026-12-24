@@ -137,6 +137,32 @@ const LINT_VIOLATIONS = {
     '@typescript-eslint/no-explicit-any',
     'export const loose = (value: any): unknown => value;\n',
   ],
+  'src/app/role.ts': [
+    '@typescript-eslint/switch-exhaustiveness-check',
+    "type Role = 'admin' | 'editor' | 'viewer';\n\n" +
+      'export function roleLabel(role: Role) {\n  switch (role) {\n' +
+      "    case 'admin':\n      return 'Admin';\n    case 'editor':\n      return 'Editor';\n" +
+      '  }\n}\n',
+  ],
+  'src/app/plan.ts': [
+    '@typescript-eslint/switch-exhaustiveness-check',
+    "type Plan = 'free' | 'paid';\n\n" +
+      'export function planLabel(plan: Plan) {\n  switch (plan) {\n' +
+      "    case 'free':\n      return 'Free';\n    // no default\n  }\n}\n",
+  ],
+  'src/app/initials.ts': [
+    '@typescript-eslint/no-deprecated',
+    'export const initials = (name: string): string => name.substr(0, 2);\n',
+  ],
+  'src/app/user.ts': [
+    '@typescript-eslint/no-unsafe-type-assertion',
+    'type User = { name: string };\n\n' +
+      'export const userOf = (id: number): User => id as unknown as User;\n',
+  ],
+  'src/app/params.ts': [
+    '@typescript-eslint/no-non-null-assertion',
+    'export const idOf = (params: { id?: string }): string => params.id!;\n',
+  ],
   'src/app/tagged.ts': [
     'react-service/comment-discipline',
     '/**\n * Doubles.\n * @param value the value\n */\n' +
@@ -161,12 +187,17 @@ const LINT_VIOLATIONS = {
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
 };
-// Correct lines that look like what a ban of eslint.base.js names, which ESLint must pass.
-const BAN_LOOKALIKES = {
+// Correct lines that look like what a rule of eslint.base.js reports, which ESLint must pass.
+const LOOKALIKES = {
   'src/app/context.ts':
     "import * as React from 'react';\n\nexport const Context = React.createContext(0);\n",
   'src/app/digits.ts':
     "export const digits = new Intl.NumberFormat(undefined, { numberingSystem: 'ar' });\n",
+  'src/app/access.ts':
+    "type Role = 'admin' | 'editor' | 'viewer';\n\n" +
+    'export function canEdit(role: Role): boolean {\n  switch (role) {\n' +
+    "    case 'viewer':\n      return false;\n    default:\n      return true;\n  }\n}\n",
+  'src/app/selection.ts': 'export const selection = { id: null as string | null };\n',
 };
 // Each React rule that eslint.base.js turns off as a duplicate, with a file it reports and the
 // rule that reports that file in its place.
@@ -975,11 +1006,11 @@ async function checkEachLeg(t, project) {
         assert.ok(reported[file]?.includes(rule), `${file}: ${reported[file]}, not ${rule}`);
     }
   });
-  await t.test('ESLint passes the correct lines that look like what a ban names', () => {
-    const reported = withFiles(project, BAN_LOOKALIKES, () => rulesESLintReports(project, 'src'));
+  await t.test('ESLint passes the correct lines that look like what a rule reports', () => {
+    const reported = withFiles(project, LOOKALIKES, () => rulesESLintReports(project, 'src'));
     assert.deepEqual(
-      Object.keys(BAN_LOOKALIKES).map((file) => [file, reported[file]]),
-      Object.keys(BAN_LOOKALIKES).map((file) => [file, []]),
+      Object.keys(LOOKALIKES).map((file) => [file, reported[file]]),
+      Object.keys(LOOKALIKES).map((file) => [file, []]),
     );
   });
   await t.test(

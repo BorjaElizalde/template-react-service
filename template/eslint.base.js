@@ -183,6 +183,17 @@ export default [
 
       '@typescript-eslint/prefer-nullish-coalescing': 'error',
       '@typescript-eslint/prefer-optional-chain': 'error',
+      '@typescript-eslint/no-deprecated': 'error',
+      '@typescript-eslint/no-non-null-assertion': 'error',
+      '@typescript-eslint/no-unsafe-type-assertion': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        {
+          considerDefaultExhaustiveForUnions: true,
+          // The rule counts a `// no default` comment as a default: this pattern matches none.
+          defaultCaseCommentPattern: '(?!)',
+        },
+      ],
 
       'no-console': 'error',
       'no-restricted-syntax': ['error', ...restrictedSyntax],
