@@ -33,6 +33,12 @@ const NOT_A_COMPONENT_TYPE =
 const NOT_RELATIVE =
   'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.';
 
+const NOT_IN_A_BROWSER =
+  'Only Node has this global, and src/ runs in a browser. Use a web API, such as btoa or TextEncoder for Buffer. For process.env.NODE_ENV, use import.meta.env.PROD or import.meta.env.DEV. For another variable of process.env, use import.meta.env, where Vite gives the app only those whose name starts with VITE_.';
+const NODE_GLOBALS = Object.keys(globals.node)
+  .filter((name) => !(name in globals.browser))
+  .map((name) => ({ name, message: NOT_IN_A_BROWSER }));
+
 export const restrictedSyntax = [
   {
     selector: `${TO_LOCALE_STRING} ${LOCALES}`,
@@ -141,6 +147,13 @@ export default [
     rules: {
       'no-undef': 'off',
       'no-redeclare': 'off',
+    },
+  },
+  // With @types/node installed, tsc accepts Node's globals in src/: vitest.config.ts loads them.
+  {
+    files: [`src/${TYPESCRIPT}`],
+    rules: {
+      'no-restricted-globals': ['error', { globals: NODE_GLOBALS, checkGlobalObject: true }],
     },
   },
   {
