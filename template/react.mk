@@ -33,10 +33,12 @@ $(INSTALLED): package.json package-lock.json
 
 lint lint-check typecheck dead-code duplication test: $(INSTALLED)
 
-# npm checks engines.node only when it installs, and then only warns.
+# npm checks engines.node only when it installs, and then only warns. npm pkg reports a package.json
+# that is not valid JSON, and npm query does not.
 node-version: ## Fail on a Node version that engines.node in package.json does not allow, with npm query.
 	@npm query --loglevel=error --expect-results \
 	  ":root:semver($$(node --version), :attr(engines, [node]))" >/dev/null || { \
+	  npm pkg get engines.node >/dev/null && \
 	  echo "Node $$(node --version) is not a version that engines.node in package.json allows, and CI" \
 	  "picks its Node from that field. Switch to a version it allows, or add the field if" \
 	  "package.json has none."; exit 1; }

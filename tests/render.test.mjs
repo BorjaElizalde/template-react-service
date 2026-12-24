@@ -574,26 +574,31 @@ async function checkANewProjectsGate(t, project) {
 }
 
 async function checkTheNodeVersion(t, project) {
-  const gateWithEngines = (engines) =>
-    withChanged(
-      project,
-      'package.json',
-      (text) => `${JSON.stringify({ ...JSON.parse(text), engines }, null, 2)}\n`,
-      () => outcome('make', ['-s', '-C', project, 'gate']),
+  const gateWith = (change) =>
+    withChanged(project, 'package.json', change, () =>
+      outcome('make', ['-s', '-C', project, 'gate']),
     );
+  const withEngines = (engines) => (text) =>
+    `${JSON.stringify({ ...JSON.parse(text), engines }, null, 2)}\n`;
   await t.test('make gate fails on a Node version that package.json does not allow', () => {
-    const { ok, output } = gateWithEngines({ node: '22.x' });
+    const { ok, output } = gateWith(withEngines({ node: '22.x' }));
     assert.ok(!ok, output);
     assert.ok(output.includes(`Node ${process.version} is not a version`), output);
   });
   await t.test('make gate fails on a package.json that names no Node version', () => {
-    const { ok, output } = gateWithEngines(undefined);
+    const { ok, output } = gateWith(withEngines(undefined));
     assert.ok(!ok, output);
     assert.ok(output.includes('add the field if package.json has none'), output);
   });
+  await t.test('make gate says when package.json is not valid JSON, and not to switch Node', () => {
+    const { ok, output } = gateWith(() => '{');
+    assert.ok(!ok, output);
+    assert.ok(output.includes('EJSONPARSE'), output);
+    assert.ok(!output.includes('is not a version'), output);
+  });
 }
 
-// The target of the install that make gate runs first.
+// The target that installs the dependencies.
 const INSTALLED = 'node_modules/.package-lock.json';
 
 // The Gate action's step, make gate with the job's token in NODE_AUTH_TOKEN, as it runs on a fresh
