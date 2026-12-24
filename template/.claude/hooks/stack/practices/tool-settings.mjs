@@ -284,15 +284,17 @@ function* vitestSettings(config, earlier) {
 // Each project of a list, keyed by the project of the earlier list that has its name, else by
 // its place.
 function* projects(list, earlier, namePath) {
-  const nameOf = (project) => {
-    const name = at(project, ...namePath)?.value;
-    return typeof name === 'string' ? name : undefined;
-  };
-  const names = items(earlier).map(nameOf);
+  const names = items(earlier).map((project) => projectName(project, namePath));
   for (const [index, project] of items(list).entries()) {
-    const place = nameOf(project) === undefined ? -1 : names.indexOf(nameOf(project));
+    const name = projectName(project, namePath);
+    const place = name === undefined ? -1 : names.indexOf(name);
     yield [`projects.${place < 0 ? index : place}.`, project];
   }
+}
+
+function projectName(project, namePath) {
+  const name = at(project, ...namePath)?.value;
+  return typeof name === 'string' ? name : undefined;
 }
 
 function* testSettings(prefix, test) {

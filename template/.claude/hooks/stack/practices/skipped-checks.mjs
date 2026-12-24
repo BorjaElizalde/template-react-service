@@ -57,19 +57,21 @@ export function* check(edit, fresh, old) {
 // For each kind, as many of its skips without a reason as the edit adds, those on the lines it
 // adds first.
 function added(edit, after, before) {
-  const bare = (skips) =>
-    Map.groupBy(
-      skips.filter((each) => !each.reasoned),
-      (each) => each.kind,
-    );
-  const earlier = bare(before);
-  return [...bare(after)].flatMap(([kind, skips]) => {
+  const earlier = unreasonedByKind(before);
+  return [...unreasonedByKind(after)].flatMap(([kind, skips]) => {
     const more = skips.length - (earlier.get(kind)?.length ?? 0);
     const addedFirst = skips.toSorted(
       (one, other) => Number(edit.addedAt.has(other.at)) - Number(edit.addedAt.has(one.at)),
     );
     return addedFirst.slice(0, Math.max(more, 0));
   });
+}
+
+function unreasonedByKind(skips) {
+  return Map.groupBy(
+    skips.filter((each) => !each.reasoned),
+    (each) => each.kind,
+  );
 }
 
 function skipsOf(source) {

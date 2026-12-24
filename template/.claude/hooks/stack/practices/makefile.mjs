@@ -98,21 +98,20 @@ function blocks(logicals) {
   const top = { branches: [[]] };
   const open = [top];
   let defined = null;
-  const items = () => open.at(-1).branches.at(-1);
   for (const parts of logicals) {
     const directive = parts[0].text.startsWith('\t') ? '' : parts[0].text.trim();
     if (defined) {
       defined.parts.push(...parts);
       defined.depth += Number(DEFINE.test(directive)) - Number(ENDEF.test(directive));
       if (defined.depth === 0) {
-        items().push({ unread: defined.parts, defines: defined.name });
+        openBranch(open).push({ unread: defined.parts, defines: defined.name });
         defined = null;
       }
     } else if (DEFINE.test(directive)) {
       defined = { parts: [...parts], depth: 1, name: DEFINE.exec(directive)[3] };
     } else if (IF.test(directive)) {
       const condition = { branches: [[]] };
-      items().push(condition);
+      openBranch(open).push(condition);
       open.push(condition);
     } else if (ELSE.test(directive) && open.length > 1) {
       open.at(-1).branches.push([]);
@@ -120,14 +119,19 @@ function blocks(logicals) {
     } else if (ENDIF.test(directive) && open.length > 1) {
       close(open.pop());
     } else if (ELSE.test(directive) || ENDIF.test(directive)) {
-      items().push({ unread: parts });
+      openBranch(open).push({ unread: parts });
     } else {
-      items().push({ parts });
+      openBranch(open).push({ parts });
     }
   }
-  if (defined) items().push({ unread: defined.parts, defines: defined.name });
+  if (defined) openBranch(open).push({ unread: defined.parts, defines: defined.name });
   while (open.length > 1) close(open.pop());
   return top.branches[0];
+}
+
+// The items of the innermost branch still open.
+function openBranch(open) {
+  return open.at(-1).branches.at(-1);
 }
 
 // A condition with no else has an empty one.

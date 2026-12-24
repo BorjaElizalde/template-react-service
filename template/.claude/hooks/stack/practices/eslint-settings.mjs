@@ -36,12 +36,18 @@ const RESTRICTED = new Map([
 // a path its global ignores gain, and a preset it no longer holds. Each branch of the config is
 // judged on its own, and a line the reader did not read by its setting's name.
 export function* loosenings(edit, fresh, old) {
-  const read = (parsed) => () => parsed && configOf(edit.rel, parsed.file, { entries: true });
-  const [before, after] = branchReadings([read(old), read(fresh)]);
+  const [before, after] = branchReadings([
+    () => entriesOf(edit.rel, old),
+    () => entriesOf(edit.rel, fresh),
+  ]);
   for (const [index, config] of after.entries()) {
     yield* judged(edit, items(before[index]), items(config));
   }
   yield* unreadLoosenings(edit, fresh, old, { before: readLines(before), after: readLines(after) });
+}
+
+function entriesOf(rel, parsed) {
+  return parsed && configOf(rel, parsed.file, { entries: true });
 }
 
 function* judged(edit, before, after) {
@@ -158,14 +164,16 @@ function* ruleAt(edit, rule, then, now) {
   yield changedSetting(edit, added, before, rule, now?.entry);
 }
 
-// no-restricted-imports takes its items in the paths and patterns of an object.
 function dropsItems(then, now) {
-  const listed = (options) =>
-    options.flatMap((option) =>
-      isObject(option.value) && (option.value.paths || option.value.patterns)
-        ? [...items(at(option, 'paths')), ...items(at(option, 'patterns'))]
-        : [option],
-    );
-  const kept = new Set(listed(now).map(canonical));
-  return listed(then).some((item) => !kept.has(canonical(item)));
+  const kept = new Set(restrictedItems(now).map(canonical));
+  return restrictedItems(then).some((item) => !kept.has(canonical(item)));
+}
+
+// no-restricted-imports takes its items in the paths and patterns of an object.
+function restrictedItems(options) {
+  return options.flatMap((option) =>
+    isObject(option.value) && (option.value.paths || option.value.patterns)
+      ? [...items(at(option, 'paths')), ...items(at(option, 'patterns'))]
+      : [option],
+  );
 }

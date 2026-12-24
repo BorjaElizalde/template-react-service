@@ -1,5 +1,28 @@
 // From the react-service template: change the template, not this copy.
 // The react-service ESLint plugin: the rules eslint.base.js turns on beside the published ones.
+
+const RADIUS_CLASS = /^rounded(?:-|$)/;
+const ALLOWED_RADIUS =
+  /^(rounded(-(t|b|l|r|tl|tr|bl|br|s|e|ss|se|es|ee))?-(base|none)|rounded-full)$/;
+const BANNED_CLASSES = [
+  [
+    /^text-(xs|sm|base|lg|[2-9]?xl)$/,
+    'raw font size — use a typography utility, such as text-heading or text-body',
+  ],
+  [
+    /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/,
+    'raw font weight — the typography utilities own weight',
+  ],
+  [
+    /^(text|bg|border|ring|fill|stroke|from|via|to|divide|outline|decoration|accent|caret|shadow)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black)$/,
+    'Tailwind palette color — use the semantic color tokens',
+  ],
+  [
+    /^(text|bg|border|ring|fill|stroke)-\[/,
+    'arbitrary color/size value — never #hex, rgb(), or var() in classes',
+  ],
+];
+
 const reactService = {
   rules: {
     // User-facing copy belongs in a locale catalog. eslint.base.js leaves this rule off: a project
@@ -42,10 +65,9 @@ const reactService = {
           'aria-valuetext',
         ]);
         const PROPER_NOUNS = new Set(context.options[0]?.properNouns);
-        const isCopy = (text) => /\p{L}/u.test(text) && !PROPER_NOUNS.has(text.trim());
         return {
           JSXText(node) {
-            if (node.value.trim() && isCopy(node.value)) {
+            if (node.value.trim() && isCopy(node.value, PROPER_NOUNS)) {
               context.report({ node, messageId: 'literal' });
             }
           },
@@ -55,7 +77,7 @@ const reactService = {
               node.value?.type === 'Literal' &&
               typeof node.value.value === 'string' &&
               node.value.value.trim() &&
-              isCopy(node.value.value)
+              isCopy(node.value.value, PROPER_NOUNS)
             ) {
               context.report({ node: node.value, messageId: 'literal' });
             }
@@ -90,9 +112,6 @@ const reactService = {
         const responsiveBindings = new Set();
         const mobileImports = [];
         let callsResponsiveHook = false;
-
-        const isTypeOnlySpecifier = (specifier) =>
-          specifier.type === 'ImportSpecifier' && specifier.importKind === 'type';
 
         return {
           ImportDeclaration(node) {
@@ -168,43 +187,25 @@ const reactService = {
       },
       create(context) {
         const inShared = context.filename.includes('/src/shared/');
-        const featureMatch = context.filename.match(/\/src\/features\/([^/]+)\//);
-        if (!inShared && !featureMatch) return {};
-
-        const check = (node, source) => {
-          if (source.startsWith('@app/')) {
-            context.report({ node, messageId: 'appImport', data: { source } });
-            return;
-          }
-          const target = /^@features\/([^/]+)/.exec(source);
-          if (!target) return;
-          if (inShared) {
-            context.report({ node, messageId: 'sharedToFeature', data: { source } });
-          } else if (target[1] !== featureMatch[1]) {
-            context.report({
-              node,
-              messageId: 'crossFeature',
-              data: { source, importer: featureMatch[1], target: target[1] },
-            });
-          }
-        };
+        const feature = inShared ? null : /\/src\/features\/([^/]+)\//.exec(context.filename)?.[1];
+        if (feature === undefined) return {};
 
         return {
           ImportDeclaration(node) {
             if (node.importKind === 'type') return;
-            check(node, String(node.source.value));
+            checkBoundary(context, feature, node);
           },
           ExportNamedDeclaration(node) {
             if (!node.source || node.exportKind === 'type') return;
-            check(node, String(node.source.value));
+            checkBoundary(context, feature, node);
           },
           ExportAllDeclaration(node) {
             if (node.exportKind === 'type') return;
-            check(node, String(node.source.value));
+            checkBoundary(context, feature, node);
           },
           ImportExpression(node) {
             if (node.source.type !== 'Literal') return;
-            check(node, String(node.source.value));
+            checkBoundary(context, feature, node);
           },
         };
       },
@@ -268,85 +269,14 @@ const reactService = {
         },
       },
       create(context) {
-        const RADIUS_CLASS = /^rounded(?:-|$)/;
-        const ALLOWED_RADIUS =
-          /^(rounded(-(t|b|l|r|tl|tr|bl|br|s|e|ss|se|es|ee))?-(base|none)|rounded-full)$/;
-        const BANNED = [
-          [
-            /^text-(xs|sm|base|lg|[2-9]?xl)$/,
-            'raw font size — use a typography utility, such as text-heading or text-body',
-          ],
-          [
-            /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/,
-            'raw font weight — the typography utilities own weight',
-          ],
-          [
-            /^(text|bg|border|ring|fill|stroke|from|via|to|divide|outline|decoration|accent|caret|shadow)-((slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|white|black)$/,
-            'Tailwind palette color — use the semantic color tokens',
-          ],
-          [
-            /^(text|bg|border|ring|fill|stroke)-\[/,
-            'arbitrary color/size value — never #hex, rgb(), or var() in classes',
-          ],
-        ];
-        const check = (node, raw) => {
-          if (typeof raw !== 'string') return;
-          for (const cls of raw.split(/\s+/)) {
-            if (!cls) continue;
-            const token = cls.slice(cls.lastIndexOf(':') + 1).split('/')[0];
-            if (RADIUS_CLASS.test(token) && !ALLOWED_RADIUS.test(token)) {
-              context.report({
-                node,
-                messageId: 'banned',
-                data: {
-                  cls,
-                  why: 'unsupported radius — use *-base, *-none for joined controls, or rounded-full',
-                },
-              });
-              continue;
-            }
-            for (const [pattern, why] of BANNED) {
-              if (pattern.test(token)) {
-                context.report({ node, messageId: 'banned', data: { cls, why } });
-              }
-            }
-          }
-        };
-        const walk = (node) => {
-          if (!node) return;
-          switch (node.type) {
-            case 'Literal':
-              check(node, node.value);
-              break;
-            case 'TemplateLiteral':
-              node.quasis.forEach((q) => check(q, q.value.cooked));
-              node.expressions.forEach(walk);
-              break;
-            case 'ConditionalExpression':
-              walk(node.consequent);
-              walk(node.alternate);
-              break;
-            case 'LogicalExpression':
-              walk(node.right);
-              break;
-            case 'ArrayExpression':
-              node.elements.forEach(walk);
-              break;
-            case 'JSXExpressionContainer':
-              walk(node.expression);
-              break;
-          }
-        };
         return {
           JSXAttribute(node) {
             if (node.name.type !== 'JSXIdentifier' || node.name.name !== 'className') return;
-            if (!node.value) return;
-            if (node.value.type === 'Literal') check(node.value, node.value.value);
-            else walk(node.value);
+            checkClassName(context, node.value);
           },
           CallExpression(node) {
             if (node.callee.type === 'Identifier' && node.callee.name === 'cn') {
-              node.arguments.forEach(walk);
+              node.arguments.forEach((argument) => checkClassName(context, argument));
             }
           },
         };
@@ -386,5 +316,83 @@ const reactService = {
     },
   },
 };
+
+function isCopy(text, properNouns) {
+  return /\p{L}/u.test(text) && !properNouns.has(text.trim());
+}
+
+function isTypeOnlySpecifier(specifier) {
+  return specifier.type === 'ImportSpecifier' && specifier.importKind === 'type';
+}
+
+// The importer's feature is null for a file of src/shared.
+function checkBoundary(context, feature, node) {
+  const source = String(node.source.value);
+  if (source.startsWith('@app/')) {
+    context.report({ node, messageId: 'appImport', data: { source } });
+    return;
+  }
+  const target = /^@features\/([^/]+)/.exec(source);
+  if (!target) return;
+  if (feature === null) {
+    context.report({ node, messageId: 'sharedToFeature', data: { source } });
+  } else if (target[1] !== feature) {
+    context.report({
+      node,
+      messageId: 'crossFeature',
+      data: { source, importer: feature, target: target[1] },
+    });
+  }
+}
+
+function checkClassName(context, node) {
+  if (!node) return;
+  switch (node.type) {
+    case 'Literal':
+      checkClasses(context, node, node.value);
+      break;
+    case 'TemplateLiteral':
+      node.quasis.forEach((quasi) => checkClasses(context, quasi, quasi.value.cooked));
+      node.expressions.forEach((expression) => checkClassName(context, expression));
+      break;
+    case 'ConditionalExpression':
+      checkClassName(context, node.consequent);
+      checkClassName(context, node.alternate);
+      break;
+    case 'LogicalExpression':
+      checkClassName(context, node.right);
+      break;
+    case 'ArrayExpression':
+      node.elements.forEach((element) => checkClassName(context, element));
+      break;
+    case 'JSXExpressionContainer':
+      checkClassName(context, node.expression);
+      break;
+  }
+}
+
+function checkClasses(context, node, raw) {
+  if (typeof raw !== 'string') return;
+  for (const cls of raw.split(/\s+/)) {
+    if (!cls) continue;
+    const token = cls.slice(cls.lastIndexOf(':') + 1).split('/')[0];
+    if (RADIUS_CLASS.test(token) && !ALLOWED_RADIUS.test(token)) {
+      context.report({
+        node,
+        messageId: 'banned',
+        data: {
+          cls,
+          why: 'unsupported radius — use *-base, *-none for joined controls, or rounded-full',
+        },
+      });
+      continue;
+    }
+    for (const [pattern, why] of BANNED_CLASSES) {
+      if (pattern.test(token)) {
+        context.report({ node, messageId: 'banned', data: { cls, why } });
+      }
+    }
+  }
+}
 
 export default reactService;

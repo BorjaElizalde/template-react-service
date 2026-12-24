@@ -31,6 +31,16 @@ export function heldBy(value, origins) {
   );
 }
 
+// Gives the function that holds a value by the words that write it, from the origin of each
+// character of the text the words are in.
+export function heldByWords(origins) {
+  return (value, words) =>
+    heldBy(
+      value,
+      words.flatMap((word) => origins.slice(word.start, word.end)),
+    );
+}
+
 // A run after the edit is judged against its pair before it, or against no setting when it has
 // none, as a new Vitest project is. A command no table reads is judged by its text too. A line
 // the readers do not read is judged by line.

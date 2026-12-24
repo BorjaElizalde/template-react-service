@@ -84,20 +84,20 @@ function typescript() {
 
 function commentsOf(file) {
   const found = new Map();
-  // TypeScript stops at the first comment for which its callback returns a value.
-  const add = (pos, end) => {
-    found.set(pos, commentAt(file, pos, end));
-  };
-  const { text } = file;
   forEachToken(file, (token) => {
-    if (token.pos === token.end) return;
-    if (token.kind !== ts.SyntaxKind.JsxText) {
-      const start = token.pos === 0 ? (ts.getShebang(text) ?? '').length : token.pos;
-      ts.forEachLeadingCommentRange(text, start, add);
+    for (const { pos, end } of commentRanges(file.text, token)) {
+      found.set(pos, commentAt(file, pos, end));
     }
-    if (trailingCommentsCanFollow(token)) ts.forEachTrailingCommentRange(text, token.end, add);
   });
   return [...found.values()].sort((one, other) => one.start - other.start);
+}
+
+function commentRanges(text, token) {
+  if (token.pos === token.end) return [];
+  const start = token.pos === 0 ? (ts.getShebang(text) ?? '').length : token.pos;
+  const leading = token.kind !== ts.SyntaxKind.JsxText && ts.getLeadingCommentRanges(text, start);
+  const trailing = trailingCommentsCanFollow(token) && ts.getTrailingCommentRanges(text, token.end);
+  return [...(leading || []), ...(trailing || [])];
 }
 
 function forEachToken(node, visit) {
@@ -107,10 +107,13 @@ function forEachToken(node, visit) {
   }
 }
 
+function hasChildren(node) {
+  return ts.isJsxElement(node) || ts.isJsxFragment(node);
+}
+
 // Inside a JSX element, what follows a tag or an expression is text or a child, never a comment.
 function trailingCommentsCanFollow(token) {
   const { parent } = token;
-  const hasChildren = (node) => ts.isJsxElement(node) || ts.isJsxFragment(node);
   if (token.kind === ts.SyntaxKind.CloseBraceToken) {
     return !(ts.isJsxExpression(parent) && hasChildren(parent.parent));
   }

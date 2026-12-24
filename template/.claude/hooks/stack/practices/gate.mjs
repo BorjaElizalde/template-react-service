@@ -49,21 +49,24 @@ function readingOf(make, entries, skipped = new Set()) {
 // One make: each target it reaches runs once, after its prerequisites.
 function invoke(make, goals, via, reading) {
   const done = new Set(via.skipped);
-  const visit = (name, path) => {
-    const target = make.targets.get(name);
-    if (done.has(name)) return;
-    done.add(name);
-    reading.reached.add(name);
-    const at = { ...via, target: name, path: [...path, name] };
-    for (const { text, origins } of unreadRulesOf(make, name)) {
-      reading.runs.push(unreadRun(text, origins, at));
-    }
-    if (!target) return;
-    for (const prerequisite of target.prerequisites) visit(prerequisite, [...path, name]);
-    const rule = target.rules.findLast((each) => each.recipe.length > 0);
-    for (const line of rule?.recipe ?? []) runLine(make, line, { ...at, rule }, reading);
-  };
-  for (const goal of goals) visit(goal, via.path);
+  for (const goal of goals) runTarget(make, goal, via, done, reading);
+}
+
+function runTarget(make, name, via, done, reading) {
+  if (done.has(name)) return;
+  done.add(name);
+  reading.reached.add(name);
+  const at = { ...via, target: name, path: [...via.path, name] };
+  for (const { text, origins } of unreadRulesOf(make, name)) {
+    reading.runs.push(unreadRun(text, origins, at));
+  }
+  const target = make.targets.get(name);
+  if (!target) return;
+  for (const prerequisite of target.prerequisites) {
+    runTarget(make, prerequisite, { ...via, path: at.path }, done, reading);
+  }
+  const rule = target.rules.findLast((each) => each.recipe.length > 0);
+  for (const line of rule?.recipe ?? []) runLine(make, line, { ...at, rule }, reading);
 }
 
 // A recipe line, expanded as make runs it. A - before it, or .IGNORE naming its target, lets each
@@ -71,13 +74,7 @@ function invoke(make, goals, via, reading) {
 function runLine(make, line, at, reading) {
   const expanded = expand(make, line.text);
   const prefix = /^[\s@+-]*/.exec(expanded.text)[0];
-  const heldOf = (value, words) =>
-    runs.heldBy(
-      value,
-      words.flatMap((word) =>
-        expanded.from.slice(prefix.length + word.start, prefix.length + word.end),
-      ),
-    );
+  const heldOf = runs.heldByWords(expanded.from.slice(prefix.length));
   const commands = commandsOf(expanded.text.slice(prefix.length), heldOf);
   if (commands === null) {
     for (const { origin } of line.parts) if (origin.own) reading.unread.add(origin.line);

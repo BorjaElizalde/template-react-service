@@ -437,12 +437,15 @@ function flagsOf(tool, words) {
 }
 
 function flagName(tool, written) {
-  const named = (text) => {
-    const spelled = tool.spelled ? tool.spelled(text) : text;
-    return tool.aliases[text] ?? tool.aliases[spelled] ?? spelled;
-  };
-  const negated = written.startsWith('no-') && tool.kinds(named(written.slice(3))) !== undefined;
-  return { name: named(negated ? written.slice(3) : written), negated };
+  const negated =
+    written.startsWith('no-') && tool.kinds(knownName(tool, written.slice(3))) !== undefined;
+  return { name: knownName(tool, negated ? written.slice(3) : written), negated };
+}
+
+// The name a tool's table knows a flag by.
+function knownName(tool, text) {
+  const spelled = tool.spelled ? tool.spelled(text) : text;
+  return tool.aliases[text] ?? tool.aliases[spelled] ?? spelled;
 }
 
 function typed(value) {

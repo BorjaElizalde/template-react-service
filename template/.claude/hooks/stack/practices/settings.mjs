@@ -79,14 +79,13 @@ export function chosen(branches) {
 
 // The lines of the edited file that the values of these configs were read from.
 export function readLines(configs) {
-  const lines = new Set();
-  const visit = (setting) => {
-    if (Array.isArray(setting?.value)) setting.value.forEach(visit);
-    else if (isObject(setting?.value)) Object.values(setting.value).forEach(visit);
-    else if (setting) setting.lines.forEach((line) => lines.add(line));
-  };
-  configs.forEach(visit);
-  return lines;
+  return new Set(configs.flatMap(valueLines));
+}
+
+function valueLines(setting) {
+  if (Array.isArray(setting?.value)) return setting.value.flatMap(valueLines);
+  if (isObject(setting?.value)) return Object.values(setting.value).flatMap(valueLines);
+  return setting ? setting.lines : [];
 }
 
 // What the tool loads from a file: the default export of a script, or the root of a JSON file. A
@@ -218,16 +217,20 @@ function valueOf(scope, node) {
   ) {
     return valueOf(scope, node.expression);
   }
-  const here = (value) => held(value, scope.own ? linesOf(scope.file, node) : [], scope.own);
-  if (ts.isStringLiteralLike(node)) return here(node.text);
-  if (ts.isNumericLiteral(node)) return here(Number(node.text));
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return here(true);
-  if (node.kind === ts.SyntaxKind.FalseKeyword) return here(false);
+  if (ts.isStringLiteralLike(node)) return heldAt(scope, node, node.text);
+  if (ts.isNumericLiteral(node)) return heldAt(scope, node, Number(node.text));
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return heldAt(scope, node, true);
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return heldAt(scope, node, false);
   if (ts.isArrayLiteralExpression(node)) {
-    return here(node.elements.flatMap((item) => listed(scope, item)));
+    return heldAt(
+      scope,
+      node,
+      node.elements.flatMap((item) => listed(scope, item)),
+    );
   }
-  if (ts.isObjectLiteralExpression(node)) return here(propertiesOf(scope, node));
-  if (ts.isIdentifier(node)) return named(scope, node) ?? here(new Unknown(node.text));
+  if (ts.isObjectLiteralExpression(node)) return heldAt(scope, node, propertiesOf(scope, node));
+  if (ts.isIdentifier(node))
+    return named(scope, node) ?? heldAt(scope, node, new Unknown(node.text));
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     return member(scope, node);
   }
@@ -237,7 +240,11 @@ function valueOf(scope, node) {
   }
   if (ts.isConditionalExpression(node))
     return valueOf(scope, chosen([node.whenTrue, node.whenFalse]));
-  return here(new Unknown(node.getText(scope.file)));
+  return heldAt(scope, node, new Unknown(node.getText(scope.file)));
+}
+
+function heldAt(scope, node, value) {
+  return held(value, scope.own ? linesOf(scope.file, node) : [], scope.own);
 }
 
 // The items an element adds to a list: a spread adds those of the list it spreads.

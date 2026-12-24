@@ -1015,6 +1015,19 @@ async function checkEachLeg(t, project) {
       Object.keys(BAN_LOOKALIKES).map((file) => [file, []]),
     );
   });
+  // The base ignores these files in a project.
+  await t.test("the template's own scripts pass the base's syntax bans", async () => {
+    const { restrictedSyntax } = await import(pathToFileURL(join(project, 'eslint.base.js')));
+    const bans = JSON.stringify({ 'no-restricted-syntax': ['error', ...restrictedSyntax] });
+    const own = ['.claude/hooks/stack', 'eslint-rules', 'scripts'];
+    const args = ['--no-config-lookup', '--no-inline-config', '--rule', bans, ...own];
+    const reported = Object.entries(rulesESLintReports(project, ...args));
+    assert.ok(reported.length > own.length, String(reported.length));
+    assert.deepEqual(
+      reported.filter(([, rules]) => rules.length > 0),
+      [],
+    );
+  });
   await t.test(
     'each React rule the base turns off has a file that the rule in its place reports',
     async () => {

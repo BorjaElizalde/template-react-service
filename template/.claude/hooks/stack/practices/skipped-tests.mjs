@@ -47,33 +47,32 @@ const skipFrom = (role, name) => ({ skip: name, from: role });
 // Each skip: its kind, the unit its runner or context resolves to and the skip's name; the node
 // whose line holds it; and its description where the tool reads one, else null.
 export function* skippedTests(file) {
-  const nodes = nodesOf(file);
-  const roleOf = rolesIn(nodes, TEST_FILE.test(file.fileName));
+  const nodes = nodesFrom(file);
+  const names = namesIn(nodes, TEST_FILE.test(file.fileName));
   for (const node of nodes) {
     if (ts.isPropertyAccessExpression(node)) {
-      const from = roleOf(node.expression);
+      const from = roleOf(names, node.expression);
       const call = callOf(node);
       // A context's skip is a method, so it skips only when called.
       if (skipsOf(from).has(node.name.text) && (from.runner || call)) {
         yield skipOn(from, node.name.text, node.name, call);
       }
     } else if (ts.isCallExpression(node)) {
-      const role = roleOf(node.expression);
+      const role = roleOf(names, node.expression);
       if (role?.skip) yield skipOn(role.from, role.skip, node.expression, node);
       if (role?.runner) yield* optionSkips(node, role.runner);
     }
   }
 }
 
-// Every node of the code. forEachChild leaves out the JSDoc comments, whose types parse as nodes.
-function nodesOf(file) {
-  const found = [];
-  const visit = (node) => {
-    found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return found;
+// A node with every node under it. forEachChild leaves out the JSDoc comments, whose types parse as
+// nodes, and stops at the first child for which its callback returns a value.
+function nodesFrom(node) {
+  const children = [];
+  ts.forEachChild(node, (child) => {
+    children.push(child);
+  });
+  return [node, ...children.flatMap(nodesFrom)];
 }
 
 function skipsOf(role) {
@@ -160,89 +159,96 @@ function textOf(name) {
   return name !== undefined && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? name.text : '';
 }
 
-// The role of an expression of the file, each worked out once. A parameter holds its name only
-// inside its own function. Every other declaration of a name counts wherever the name appears, so
-// a name that one declaration makes a runner reads as one.
-function rolesIn(nodes, inTestFile) {
-  const declared = Map.groupBy(nodes.filter(declaresForTheFile), (node) => node.name.text);
+// The names the file declares and those its tests are registered by, with the role of each name and
+// expression once it is worked out.
+function namesIn(nodes, inTestFile) {
   const registered = inTestFile ? nodes.filter(registersATest) : [];
-  const registering = new Set(registered.map((call) => call.expression.text));
-  const ofName = new Map();
-  const ofNode = new Map();
-
-  const roleOf = (node) => {
-    if (!ofNode.has(node)) {
-      ofNode.set(node, null);
-      ofNode.set(node, expressionRole(node));
-    }
-    return ofNode.get(node);
+  return {
+    declared: Map.groupBy(nodes.filter(declaresForTheFile), (node) => node.name.text),
+    registering: new Set(registered.map((call) => call.expression.text)),
+    ofName: new Map(),
+    ofNode: new Map(),
   };
+}
 
-  const expressionRole = (node) => {
-    if (ts.isIdentifier(node)) return identifierRole(node);
-    if (ts.isCallExpression(node)) return calledRole(node, roleOf(node.expression));
-    if (!ts.isPropertyAccessExpression(node)) return null;
-    return propertyRole(roleOf(node.expression), node.name.text);
-  };
+// The role of an expression of the file. A parameter holds its name only inside its own function.
+// Every other declaration of a name counts wherever the name appears, so a name that one
+// declaration makes a runner reads as one.
+function roleOf(names, node) {
+  if (!names.ofNode.has(node)) {
+    names.ofNode.set(node, null);
+    names.ofNode.set(node, expressionRole(names, node));
+  }
+  return names.ofNode.get(node);
+}
 
-  // A runner's name stays a runner unless the file makes it another runner.
-  const identifierRole = (identifier) => {
-    const parameter = parameterNamed(identifier);
-    const held = parameter ? declarationRole(parameter) : nameRole(identifier.text);
-    const global = RUNNERS.get(identifier.text);
-    return held?.runner || global === undefined ? held : runner(global);
-  };
+function expressionRole(names, node) {
+  if (ts.isIdentifier(node)) return identifierRole(names, node);
+  if (ts.isCallExpression(node)) return calledRole(node, roleOf(names, node.expression));
+  if (!ts.isPropertyAccessExpression(node)) return null;
+  return propertyRole(roleOf(names, node.expression), node.name.text);
+}
 
-  const nameRole = (name) => {
-    if (!ofName.has(name)) {
-      ofName.set(name, null);
-      const roles = (declared.get(name) ?? []).map(declarationRole);
-      ofName.set(name, roles.find(Boolean) ?? null);
-    }
-    return ofName.get(name);
-  };
+// A runner's name stays a runner unless the file makes it another runner.
+function identifierRole(names, identifier) {
+  const parameter = parameterNamed(identifier);
+  const held = parameter ? declarationRole(names, parameter) : nameRole(names, identifier.text);
+  const global = RUNNERS.get(identifier.text);
+  return held?.runner || global === undefined ? held : runner(global);
+}
 
-  const declarationRole = (node) => {
-    if (ts.isImportSpecifier(node)) {
-      return runnerNamed((node.propertyName ?? node.name).text) ?? unknownImport(node);
-    }
-    if (ts.isNamespaceImport(node)) return NAMESPACE;
-    if (ts.isImportClause(node)) {
-      return moduleOf(node) === '@playwright/test' ? runner('test') : unknownImport(node);
-    }
-    if (ts.isVariableDeclaration(node)) return node.initializer ? roleOf(node.initializer) : null;
-    if (ts.isBindingElement(node)) return bindingRole(node);
-    if (ts.isParameter(node)) return parameterRole(node);
-    return null;
-  };
+function nameRole(names, name) {
+  if (!names.ofName.has(name)) {
+    names.ofName.set(name, null);
+    const roles = (names.declared.get(name) ?? []).map((node) => declarationRole(names, node));
+    names.ofName.set(name, roles.find(Boolean) ?? null);
+  }
+  return names.ofName.get(name);
+}
 
-  // A name the reader cannot see into, imported from another module under a name no runner has,
-  // counts as a runner once a test file calls it to register a test. Application code calls names,
-  // and their methods, with a string and a function too.
-  const unknownImport = (node) =>
-    !TOOLS.has(moduleOf(node)) && registering.has(node.name.text) ? runner('test') : null;
+function declarationRole(names, node) {
+  if (ts.isImportSpecifier(node)) {
+    return runnerNamed((node.propertyName ?? node.name).text) ?? unknownImport(names, node);
+  }
+  if (ts.isNamespaceImport(node)) return NAMESPACE;
+  if (ts.isImportClause(node)) {
+    return moduleOf(node) === '@playwright/test' ? runner('test') : unknownImport(names, node);
+  }
+  if (ts.isVariableDeclaration(node)) {
+    return node.initializer ? roleOf(names, node.initializer) : null;
+  }
+  if (ts.isBindingElement(node)) return bindingRole(names, node);
+  if (ts.isParameter(node)) return parameterRole(names, node);
+  return null;
+}
 
-  const bindingRole = (binding) => {
-    const key = textOf(binding.propertyName ?? binding.name);
-    const whole = declarationRole(binding.parent.parent);
-    return skipsOf(whole).has(key) ? skipFrom(whole, key) : propertyRole(whole, key);
-  };
+// A name the reader cannot see into, imported from another module under a name no runner has,
+// counts as a runner once a test file calls it to register a test. Application code calls names,
+// and their methods, with a string and a function too.
+function unknownImport(names, node) {
+  return !TOOLS.has(moduleOf(node)) && names.registering.has(node.name.text)
+    ? runner('test')
+    : null;
+}
 
-  // A function the file passes to a test, a hook, a step or a fixture runs in a test, so its
-  // parameters hold the test's or the step's context. Vitest passes a suite's function the test
-  // runner, a benchmark's nothing, the function of `each` the cases alone, and that of `for` the
-  // case first.
-  const parameterRole = (parameter) => {
-    const fn = parameter.parent;
-    const call = passedTo(fn);
-    const unit = call && roleOf(call.expression)?.runner;
-    if (!unit || unit === 'bench') return null;
-    const cases = ts.isCallExpression(call.expression) ? calledName(call.expression) : '';
-    if (cases === 'each' || (cases === 'for' && fn.parameters[0] === parameter)) return null;
-    return unit === 'describe' ? runner('test') : context(unit);
-  };
+function bindingRole(names, binding) {
+  const key = textOf(binding.propertyName ?? binding.name);
+  const whole = declarationRole(names, binding.parent.parent);
+  return skipsOf(whole).has(key) ? skipFrom(whole, key) : propertyRole(whole, key);
+}
 
-  return roleOf;
+// A function the file passes to a test, a hook, a step or a fixture runs in a test, so its
+// parameters hold the test's or the step's context. Vitest passes a suite's function the test
+// runner, a benchmark's nothing, the function of `each` the cases alone, and that of `for` the
+// case first.
+function parameterRole(names, parameter) {
+  const fn = parameter.parent;
+  const call = passedTo(fn);
+  const unit = call && roleOf(names, call.expression)?.runner;
+  if (!unit || unit === 'bench') return null;
+  const cases = ts.isCallExpression(call.expression) ? calledName(call.expression) : '';
+  if (cases === 'each' || (cases === 'for' && fn.parameters[0] === parameter)) return null;
+  return unit === 'describe' ? runner('test') : context(unit);
 }
 
 // A property of a runner: a runner in a namespace, another runner, or the same runner.

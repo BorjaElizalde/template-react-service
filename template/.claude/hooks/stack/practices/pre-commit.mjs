@@ -108,9 +108,7 @@ function hooksOf(rel, lines, own) {
   const repos = items(at(root, 'repos'));
   if (!repos.every((repo) => fits(repo, REPO) && at(repo, 'repo'))) return null;
   const hooks = repos.flatMap((repo) => items(at(repo, 'hooks')).map((hook) => ({ repo, hook })));
-  const read = ({ repo, hook }) =>
-    fits(hook, HOOK) && at(hook, 'id') && (at(repo, 'repo').value !== 'local' || at(hook, 'entry'));
-  if (!hooks.every(read)) return null;
+  if (!hooks.every(isRead)) return null;
   const top = topRun(rel, root);
   const reading = {
     runs: [top],
@@ -119,6 +117,12 @@ function hooksOf(rel, lines, own) {
   };
   for (const hook of hooks) addHook(reading, { rel, root, ...hook });
   return reading;
+}
+
+function isRead({ repo, hook }) {
+  return (
+    fits(hook, HOOK) && at(hook, 'id') && (at(repo, 'repo').value !== 'local' || at(hook, 'entry'))
+  );
 }
 
 function fits(setting, shape) {
@@ -162,11 +166,7 @@ function addHook(reading, { rel, root, repo, hook }) {
     return;
   }
   const shell = shellText(at(hook, 'entry') ? entryWords(hook) : remoteWords(repo, hook), hook);
-  const heldOf = (value, words) =>
-    runs.heldBy(
-      value,
-      words.flatMap((word) => shell.from.slice(word.start, word.end)),
-    );
+  const heldOf = runs.heldByWords(shell.from);
   const commands = shell.text === null ? null : commandsOf(shell.text, heldOf);
   if (commands === null) {
     for (const origin of shell.from) if (origin.own) reading.unread.add(origin.line);
