@@ -2,6 +2,7 @@
 paths:
   - "src/**/*.{ts,tsx}"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Translations (copy, formats)
 
