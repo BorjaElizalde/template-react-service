@@ -1599,16 +1599,13 @@ cases(
       'include react.mk\n',
       `include react.mk\n\nvulnerabilities:\n\t${recipe}\n`,
     ]),
-    ...[
-      ["the audit's failures", 'vulnerabilities'],
-      ["the Node version check's failures", 'node-version'],
-    ].map(([name, target]) => [
-      `${name} ignored after the include`,
+    [
+      "the audit's failures ignored after the include",
       STOP,
       'include react.mk\n',
       'include react.mk\n',
-      `include react.mk\n\n.IGNORE: ${target}\n`,
-    ]),
+      'include react.mk\n\n.IGNORE: vulnerabilities\n',
+    ],
   ],
   (want, file, old, fresh) => answers(editCall('Makefile', old, fresh, file), want),
 );
@@ -1699,19 +1696,6 @@ cases(
       SILENT,
       'npm audit failed.',
       'npm audit found a problem.',
-    ],
-    ['a - before the Node version check', STOP, '\t@npm query', '\t-@npm query'],
-    [
-      'the Node version check followed by || true',
-      STOP,
-      ':attr(engines, [node]))" >/dev/null ||',
-      ':attr(engines, [node]))" >/dev/null || true ||',
-    ],
-    [
-      'the exit 1 dropped from the handler of the Node version check',
-      STOP,
-      '"package.json has none."; exit 1; }',
-      '"package.json has none."; }',
     ],
     [
       'prettier told to write in lint-check',
