@@ -154,6 +154,13 @@ export default [
       'no-restricted-globals': ['error', { globals: NODE_GLOBALS, checkGlobalObject: true }],
     },
   },
+  // tsc accepts these imports with @types/node installed, and reads no JavaScript file.
+  {
+    files: ['src/**'],
+    rules: {
+      'react-service/no-nodejs-modules': 'error',
+    },
+  },
   {
     files: [TYPESCRIPT, JAVASCRIPT],
     ignores: [APP],

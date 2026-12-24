@@ -119,6 +119,7 @@ tester.run('feature-boundaries', reactService.rules['feature-boundaries'], {
     at('src/shared/x.ts', `import type { T } from '@features/a/types';`),
     at('src/features/a/X.tsx', `import type { T } from '@app/routes';`),
     at('src/features/a/X.tsx', `export type { T } from '@features/b/types';`),
+    at('src/features/a/X.tsx', `import { type T } from '@features/b/types';`),
   ],
   invalid: [
     {
@@ -149,6 +150,28 @@ tester.run('feature-boundaries', reactService.rules['feature-boundaries'], {
       ...at('src/features/a/X.tsx', `export * from '@app/routes';`),
       errors: [{ messageId: 'appImport' }],
     },
+  ],
+});
+
+const nodeModule = (source) => [{ messageId: 'nodeModule', data: { source } }];
+
+tester.run('no-nodejs-modules', reactService.rules['no-nodejs-modules'], {
+  valid: [
+    { code: `import type { IncomingMessage } from 'node:http';` },
+    { code: `import { type Stats } from 'node:fs';` },
+    { code: `export { type Stats } from 'node:fs';` },
+    { code: `import { Buffer } from 'buffer/';` },
+    { code: `import { useState } from 'react';` },
+  ],
+  invalid: [
+    { code: `import { Buffer } from 'node:buffer';`, errors: nodeModule('node:buffer') },
+    { code: `import path from 'path';`, errors: nodeModule('path') },
+    { code: `import { readFile } from 'fs/promises';`, errors: nodeModule('fs/promises') },
+    { code: `import 'node:fs';`, errors: nodeModule('node:fs') },
+    { code: `import { type Stats, statSync } from 'node:fs';`, errors: nodeModule('node:fs') },
+    { code: `export { Buffer } from 'node:buffer';`, errors: nodeModule('node:buffer') },
+    { code: `export * from 'node:path';`, errors: nodeModule('node:path') },
+    { code: `const crypto = import('node:crypto');`, errors: nodeModule('node:crypto') },
   ],
 });
 

@@ -1,5 +1,16 @@
 // From the react-service template: change the template, not this copy.
 // The react-service ESLint plugin: the rules eslint.base.js turns on beside the published ones.
+import { isBuiltin } from 'node:module';
+
+const IMPORT =
+  ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.type='Literal']";
+
+const isType = (node) => node.importKind === 'type' || node.exportKind === 'type';
+
+// The build erases an import that names only types.
+const importsOnlyTypes = (node) =>
+  isType(node) || (node.specifiers?.length > 0 && node.specifiers.every(isType));
+
 const reactService = {
   rules: {
     // User-facing copy belongs in a locale catalog. eslint.base.js leaves this rule off: a project
@@ -91,16 +102,12 @@ const reactService = {
         const mobileImports = [];
         let callsResponsiveHook = false;
 
-        const isTypeOnlySpecifier = (specifier) =>
-          specifier.type === 'ImportSpecifier' && specifier.importKind === 'type';
-
         return {
           ImportDeclaration(node) {
             const source = String(node.source.value);
             if (source === RESPONSIVE_HOOK_SOURCE && node.importKind !== 'type') {
               for (const specifier of node.specifiers) {
-                if (specifier.type !== 'ImportSpecifier' || isTypeOnlySpecifier(specifier))
-                  continue;
+                if (specifier.type !== 'ImportSpecifier' || isType(specifier)) continue;
                 const imported =
                   specifier.imported.type === 'Identifier'
                     ? specifier.imported.name
@@ -113,14 +120,10 @@ const reactService = {
               .split('/')
               .pop()
               .replace(/\.[^.]+$/, '');
-            const hasRuntimeImport =
-              node.importKind !== 'type' &&
-              (node.specifiers.length === 0 ||
-                node.specifiers.some((s) => !isTypeOnlySpecifier(s)));
             if (
               source !== RESPONSIVE_HOOK_SOURCE &&
               sourceBase.endsWith('Mobile') &&
-              hasRuntimeImport
+              !importsOnlyTypes(node)
             ) {
               mobileImports.push(node);
             }
@@ -190,21 +193,31 @@ const reactService = {
         };
 
         return {
-          ImportDeclaration(node) {
-            if (node.importKind === 'type') return;
-            check(node, String(node.source.value));
+          [IMPORT](node) {
+            if (!importsOnlyTypes(node)) check(node, String(node.source.value));
           },
-          ExportNamedDeclaration(node) {
-            if (!node.source || node.exportKind === 'type') return;
-            check(node, String(node.source.value));
-          },
-          ExportAllDeclaration(node) {
-            if (node.exportKind === 'type') return;
-            check(node, String(node.source.value));
-          },
-          ImportExpression(node) {
-            if (node.source.type !== 'Literal') return;
-            check(node, String(node.source.value));
+        };
+      },
+    },
+    'no-nodejs-modules': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: "Code that runs in a browser may not import Node's own modules",
+        },
+        schema: [],
+        messages: {
+          nodeModule:
+            "'{{source}}' is one of Node's own modules. src/ runs in a browser, where the build replaces it with an empty module. Use a web API, such as btoa or TextEncoder for Buffer, or crypto.subtle for node:crypto. To import an npm package of the same name, end its name with a slash, as in 'buffer/'.",
+        },
+      },
+      create(context) {
+        return {
+          [IMPORT](node) {
+            const source = String(node.source.value);
+            if (isBuiltin(source) && !importsOnlyTypes(node)) {
+              context.report({ node, messageId: 'nodeModule', data: { source } });
+            }
           },
         };
       },

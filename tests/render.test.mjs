@@ -97,6 +97,15 @@ const LINT_VIOLATIONS = {
     'no-restricted-globals',
     'export const folder = () => globalThis.process.cwd();\n',
   ],
+  'src/app/decoded.ts': [
+    'react-service/no-nodejs-modules',
+    "import { Buffer } from 'node:buffer';\n\n" +
+      "export const decoded = (text: string) => Buffer.from(text, 'base64').toString();\n",
+  ],
+  'src/app/digest.js': [
+    'react-service/no-nodejs-modules',
+    "export const digest = async () => (await import('node:crypto')).createHash('sha256');\n",
+  ],
   'src/app/here.ts': [
     'no-restricted-imports',
     "import here from '.';\n\nexport const value = here;\n",
@@ -274,6 +283,7 @@ const SCRIPTS = {
   'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
   'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
   'tests/globalSetup.ts': `${UNUSED}export const port = process.env.PORT;\n`,
+  'tests/setup.ts': `import { join } from 'node:path';\n\n${UNUSED}export const data = join('tests', 'data');\n`,
   'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
   'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
 };
