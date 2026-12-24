@@ -17,19 +17,16 @@ rules and in review: never approximate one with a lint rule that guesses.
 - Code that one feature uses lives in that feature, and code that only the composition root uses
   lives in `src/app/`. `make placement` fails a `src/shared/` file that fewer than two consumers
   reach
-- Components are function declarations with typed props. Lint bans `React.FC` and a raw `<h1>`,
-  `<h2>` or `<h3>`: `<Heading>` from `@shared/components/Heading` owns headings
-- Styles use the project's semantic tokens and typography utilities only
-  (`react-service/design-tokens`). Reuse `@shared/components` and `@shared/icons` before you build
-  a component or import an icon
+- These rules name a module by its file name, such as `logger.ts`, since its place follows its
+  consumers too. Search for that name. When the project has no such module, write it beside its
+  first consumer
+- Components are function declarations with typed props. Lint bans `React.FC`. Before you build a
+  component, look for one in `src/shared/`
 - Every interactive control has an accessible name: visible text first, and for an icon-only
-  control an `aria-label` from the messages catalog
-- User-facing copy lives in a messages catalog, and dates, numbers and currency go through
-  `@shared/utils/formatters` with the user's locale. Lint bans a hardcoded locale and a
-  `toLocale*` call with no locale
-- Server data goes through `queryOptions` factories, each with a cache tier from
-  `src/shared/api/cacheTiers.ts`. A page with several queries shows one skeleton until all of
-  them load
+  control an `aria-label`
+- A date, a number or a currency is formatted with a locale that one place in the app holds: the
+  user's locale, or a constant when the app has one language. Lint bans a locale written in the
+  call and a `toLocale*` call with no locale
 - Do not add `useMemo` or `useCallback` for speed. Keep one only where stable identity is a
   contract, and say the contract beside it
 - Responsive design takes the lightest technique that works: mobile-first CSS, then a container
@@ -38,8 +35,7 @@ rules and in review: never approximate one with a lint rule that guesses.
   both variants and hide one with CSS
 - Tests are behavioral: they drive the public boundary and check what a user sees. Never mock an
   internal module
-- Report through `logger.*` only: lint bans `console` and a direct `Sentry.captureException`
-  outside `src/shared/utils/logger.ts`
+- Report through `logger.*` only: lint bans `console` outside `logger.ts`
 - No defensive code for a case that cannot happen: not for input a type or a schema already
   guarantees, nor for a value our own code never produces
 - `make gate` runs every check, and `make lint` fixes what ESLint and Prettier can fix

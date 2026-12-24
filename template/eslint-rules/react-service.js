@@ -85,7 +85,7 @@ const reactService = {
           .replace(/\.[^.]+$/, '');
         if (importerBase.endsWith('Mobile')) return {};
 
-        const RESPONSIVE_HOOK_SOURCE = '@shared/hooks/useIsMobile';
+        const isResponsiveHook = (source) => source.endsWith('/useIsMobile');
         const RESPONSIVE_HOOKS = new Set(['useIsMobile', 'useIsBelowLg']);
         const responsiveBindings = new Set();
         const mobileImports = [];
@@ -97,7 +97,7 @@ const reactService = {
         return {
           ImportDeclaration(node) {
             const source = String(node.source.value);
-            if (source === RESPONSIVE_HOOK_SOURCE && node.importKind !== 'type') {
+            if (isResponsiveHook(source) && node.importKind !== 'type') {
               for (const specifier of node.specifiers) {
                 if (specifier.type !== 'ImportSpecifier' || isTypeOnlySpecifier(specifier))
                   continue;
@@ -117,11 +117,7 @@ const reactService = {
               node.importKind !== 'type' &&
               (node.specifiers.length === 0 ||
                 node.specifiers.some((s) => !isTypeOnlySpecifier(s)));
-            if (
-              source !== RESPONSIVE_HOOK_SOURCE &&
-              sourceBase.endsWith('Mobile') &&
-              hasRuntimeImport
-            ) {
+            if (!isResponsiveHook(source) && sourceBase.endsWith('Mobile') && hasRuntimeImport) {
               mobileImports.push(node);
             }
           },
