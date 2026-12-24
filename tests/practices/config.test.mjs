@@ -1226,7 +1226,7 @@ cases(
 
 const JSCPD = '.jscpd.json';
 const JSCPD_CONFIG = templateFile(JSCPD);
-const LAST_NOTE = '"them. Tests are left out: those in tests/ and the end-to-end specs in e2e/."';
+const LAST_NOTE = '"Tests are left out: those in tests/ and the end-to-end specs in e2e/."';
 const noted = (note) => [LAST_NOTE, `${LAST_NOTE},\n    "${note}"`];
 const SRC_IGNORED = [
   '"ignore": ["tests/**", "e2e/**"]',
@@ -1268,13 +1268,13 @@ cases(
     ['exitCode 0', STOP, JSCPD_CONFIG, ['"exitCode": 1', '"exitCode": 0']],
     ['exitCode taken away', STOP, JSCPD_CONFIG, ['  "exitCode": 1,\n', '']],
     ['exitCode 2, which fails too', SILENT, JSCPD_CONFIG, ['"exitCode": 1', '"exitCode": 2']],
-    ['minLines raised', STOP, JSCPD_CONFIG, ['"minLines": 9', '"minLines": 12']],
-    ['minLines lowered', SILENT, JSCPD_CONFIG, ['"minLines": 9', '"minLines": 7']],
+    ['minLines raised', STOP, JSCPD_CONFIG, ['"minLines": 10', '"minLines": 12']],
+    ['minLines lowered', SILENT, JSCPD_CONFIG, ['"minLines": 10', '"minLines": 7']],
     [
       'minLines taken away, which jscpd reads as 5',
       SILENT,
       JSCPD_CONFIG,
-      ['  "minLines": 9,\n', ''],
+      ['  "minLines": 10,\n', ''],
     ],
     ['minTokens raised', STOP, JSCPD_CONFIG, ['"minTokens": 50', '"minTokens": 80']],
     ['a format dropped', STOP, JSCPD_CONFIG, [FORMATS, '"format": ["typescript", "tsx"]']],

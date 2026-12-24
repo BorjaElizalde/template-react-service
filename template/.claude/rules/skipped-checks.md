@@ -54,8 +54,9 @@ paths:
   ```
 - knip reads a `knip.json` before `knip.js`, so a `knip.json` replaces the seeded settings whole:
   never add one
-- jscpd reads `.jscpd.json` only as plain JSON, and with a comment in it runs on its defaults,
-  which pass any copy. So the reason for a setting there goes in an item added to its `"//"` list
+- jscpd reads `.jscpd.json` only as plain JSON. With a comment in it, `make duplication` checks no
+  copy: jscpd passes any copy or fails every run, by its version. So the reason for a setting there
+  goes in an item added to its `"//"` list
 - The secret scan, gitleaks, skips a finding whose line holds `gitleaks:allow`, in a file of any
   type, and one whose fingerprint `.gitleaksignore` lists. In `.gitleaks.toml`, an entry under
   `commits`, `paths`, `regexes` or `stopwords` skips the findings it matches, one under

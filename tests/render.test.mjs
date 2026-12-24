@@ -1112,22 +1112,10 @@ async function checkEachLeg(t, project) {
       assert.ok(readFileSync(join(project, 'src/app/case.ts'), 'utf8').includes('import type {'));
     });
   });
-  // npm resolves a range to its newest version, but a project's lockfile may hold any it allows.
   await t.test(
     'make lint-check passes with the lowest @eslint-react/eslint-plugin that package.json allows',
-    () => {
-      const plugin = '@eslint-react/eslint-plugin';
-      const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
-      const lowest = manifest.devDependencies[plugin].replace(/^\^/, '');
-      run('npm', ['install', '--no-save', `${plugin}@${lowest}`], { cwd: project });
-      try {
-        assertMakes(project, 'lint-check');
-        const installed = join(project, 'node_modules', plugin, 'package.json');
-        assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
-      } finally {
-        run('npm', ['ci'], { cwd: project });
-      }
-    },
+    () =>
+      withLowest(project, '@eslint-react/eslint-plugin', () => assertMakes(project, 'lint-check')),
   );
   const wrong = "export const count: number = 'three';\n";
   await t.test('make typecheck fails on a type error', () => {
@@ -1389,12 +1377,18 @@ async function checkDuplication(t, project) {
     `${block('totalA', 10, 'totals')}\n// jscpd:ignore-start ${reason}\n` +
     `${block('totalB', 10, '[...totals]')}// jscpd:ignore-end\n`;
   const appCopies = 'src/app/copies.ts';
+  const failsFromTenLines = () => {
+    withFiles(project, { [appCopies]: copies }, () => assertFails(project, 'duplication'));
+    withFiles(project, { [appCopies]: twice(9) }, () => assertMakes(project, 'duplication'));
+  };
   await t.test(
     'a 10-line block written twice fails make duplication, and a 9-line one passes',
-    () => {
-      withFiles(project, { [appCopies]: copies }, () => assertFails(project, 'duplication'));
-      withFiles(project, { [appCopies]: twice(9) }, () => assertMakes(project, 'duplication'));
-    },
+    failsFromTenLines,
+  );
+  await t.test(
+    'with the lowest jscpd that package.json allows, a 10-line block written twice fails make' +
+      ' duplication, and a 9-line one passes',
+    () => withLowest(project, 'jscpd', failsFromTenLines),
   );
   await t.test('the same file passes make duplication with its copy between the markers', () => {
     withFiles(project, { [appCopies]: marked }, () => assertMakes(project, 'duplication'));
@@ -2089,6 +2083,22 @@ function withStaged(project, file, content, check) {
     return check();
   } finally {
     git(project, 'rm', '-qf', file);
+  }
+}
+
+// Runs `check` with the lowest version of the package that package.json allows, then installs the
+// lockfile's again. npm resolves a range to its newest version, but a project's lockfile may hold
+// any it allows.
+function withLowest(project, name, check) {
+  const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+  const lowest = manifest.devDependencies[name].replace(/^\^/, '');
+  run('npm', ['install', '--no-save', `${name}@${lowest}`], { cwd: project });
+  try {
+    check();
+    const installed = join(project, 'node_modules', name, 'package.json');
+    assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
+  } finally {
+    run('npm', ['ci'], { cwd: project });
   }
 }
 
