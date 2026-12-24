@@ -297,12 +297,12 @@ function nameOf(word) {
   return typeof value === 'string' ? posix.basename(value) : '';
 }
 
-// The placement audit, npm audit and pre-commit run each run a check too.
+// The placement audit, npm audit, npm query and pre-commit run each run a check too.
 function runsACheck(words) {
   return words.some(
     (word, at) =>
       word.word.includes('placement-audit') ||
-      (nameOf(word) === 'npm' && valueOf(words[at + 1]?.word ?? '') === 'audit') ||
+      (nameOf(word) === 'npm' && ['audit', 'query'].includes(valueOf(words[at + 1]?.word ?? ''))) ||
       (nameOf(word) === 'pre-commit' && valueOf(words[at + 1]?.word ?? '') === 'run'),
   );
 }

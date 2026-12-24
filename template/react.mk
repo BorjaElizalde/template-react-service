@@ -11,8 +11,8 @@ BIN := node_modules/.bin
 # npm writes this file last in each install, so it is newer than the manifests it installed.
 INSTALLED := node_modules/.package-lock.json
 
-.PHONY: commit-hooks lint lint-check formatted-files typecheck dead-code placement duplication \
-  test vulnerabilities gate
+.PHONY: commit-hooks node-version lint lint-check formatted-files typecheck dead-code placement \
+  duplication test vulnerabilities gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
@@ -32,6 +32,14 @@ $(INSTALLED): package.json package-lock.json
 	@touch $@
 
 lint lint-check typecheck dead-code duplication test: $(INSTALLED)
+
+# npm checks engines.node only when it installs, and then only warns.
+node-version: ## Fail on a Node version that engines.node in package.json does not allow, with npm query.
+	@npm query --loglevel=error --expect-results \
+	  ":root:semver($$(node --version), :attr(engines, [node]))" >/dev/null || { \
+	  echo "Node $$(node --version) is not a version that engines.node in package.json allows, and CI" \
+	  "picks its Node from that field. Switch to a version it allows, or add the field if" \
+	  "package.json has none."; exit 1; }
 
 # The template's own files at the project's root. The template's tests check them, so ESLint,
 # prettier and jscpd leave them out: a project whose tool is newer than the template's could not
@@ -106,5 +114,5 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "that only another one brings; else remove or replace the package that brings it. On a" \
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
-gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
+gate: node-version lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
 	@echo "All gate checks passed!"

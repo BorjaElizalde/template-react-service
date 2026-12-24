@@ -351,6 +351,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateAcrossReleases(t, out, agentic, versions, project);
   await checkTheRenderedHarness(t, project);
   await checkANewProjectsGate(t, project);
+  await checkTheNodeVersion(t, project);
   await checkTheGateActionsStep(t, project);
   await checkTheAudit(t, out, project);
   await checkAPackageFromAPrivateRegistry(t, out, project);
@@ -570,6 +571,26 @@ async function checkANewProjectsGate(t, project) {
       assertPasses(prettier, [...settings, '--check', ...new Set(scripts)], { cwd: ROOT });
     },
   );
+}
+
+async function checkTheNodeVersion(t, project) {
+  const gateWithEngines = (engines) =>
+    withChanged(
+      project,
+      'package.json',
+      (text) => `${JSON.stringify({ ...JSON.parse(text), engines }, null, 2)}\n`,
+      () => outcome('make', ['-s', '-C', project, 'gate']),
+    );
+  await t.test('make gate fails on a Node version that package.json does not allow', () => {
+    const { ok, output } = gateWithEngines({ node: '22.x' });
+    assert.ok(!ok, output);
+    assert.ok(output.includes(`Node ${process.version} is not a version`), output);
+  });
+  await t.test('make gate fails on a package.json that names no Node version', () => {
+    const { ok, output } = gateWithEngines(undefined);
+    assert.ok(!ok, output);
+    assert.ok(output.includes('add the field if package.json has none'), output);
+  });
 }
 
 // The target of the install that make gate runs first.
