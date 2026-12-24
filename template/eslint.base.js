@@ -30,6 +30,11 @@ const INTL_CALL =
 const COMPONENT_TYPE = '/^(FC|FunctionComponent)$/';
 const NOT_A_COMPONENT_TYPE =
   'Type a component as a function declaration with typed props, not as FC or FunctionComponent (the TypeScript conventions in .claude/rules/).';
+// React's own naming rule. A component's name can be that of the const its call is written in, as
+// in `const Page = memo(() => {})`.
+const COMPONENT_OR_HOOK_NAME = '/^([A-Z]|use[A-Z])/';
+const COMPONENT_OR_HOOK = `:matches(:function[id.name=${COMPONENT_OR_HOOK_NAME}], VariableDeclarator[id.name=${COMPONENT_OR_HOOK_NAME}] :function)`;
+const NAMED_FUNCTION = ':matches(FunctionDeclaration, VariableDeclarator > :function)';
 const NOT_RELATIVE =
   'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.';
 
@@ -65,6 +70,11 @@ export const restrictedSyntax = [
   {
     selector: "Property:matches([key.name='cacheTime'], [key.value='cacheTime'])",
     message: 'Use gcTime: TanStack Query v5 renamed cacheTime to gcTime.',
+  },
+  {
+    selector: `:function ${NAMED_FUNCTION}:not(${COMPONENT_OR_HOOK} *)`,
+    message:
+      'Define a named function at module level and pass it the values it needs. Only a component or a hook holds named functions (the TypeScript conventions in .claude/rules/).',
   },
   // no-restricted-imports reads only a static import.
   {

@@ -160,6 +160,24 @@ const LINT_VIOLATIONS = {
     `import { ChildMobile } from '@features/a/ChildMobile';\n\n${component('Parent', '<ChildMobile />')}`,
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
+  'src/app/fees.ts': [
+    'no-restricted-syntax',
+    'export function fees(prices: number[], rate: number): number[] {\n' +
+      '  function fee(price: number): number {\n    return price * rate;\n  }\n' +
+      '  return prices.map(fee);\n}\n',
+  ],
+  'src/app/taxes.ts': [
+    'no-restricted-syntax',
+    'export const taxes = (prices: number[], rate: number): number[] => {\n' +
+      '  const tax = (price: number) => price * rate;\n  return prices.map(tax);\n};\n',
+  ],
+  'tests/app/wrapped.test.tsx': [
+    'no-restricted-syntax',
+    "import type { ReactNode } from 'react';\nimport { expect, it } from 'vitest';\n\n" +
+      "it('wraps its children', () => {\n" +
+      '  const Wrapper = ({ children }: { children: ReactNode }) => <main>{children}</main>;\n' +
+      '  expect(<Wrapper>text</Wrapper>).toBeTruthy();\n});\n',
+  ],
 };
 // Correct lines that look like what a ban of eslint.base.js names, which ESLint must pass.
 const BAN_LOOKALIKES = {
@@ -167,6 +185,21 @@ const BAN_LOOKALIKES = {
     "import * as React from 'react';\n\nexport const Context = React.createContext(0);\n",
   'src/app/digits.ts':
     "export const digits = new Intl.NumberFormat(undefined, { numberingSystem: 'ar' });\n",
+  'src/app/SaveButton.tsx':
+    'export function SaveButton({ save }: { save: () => void }) {\n' +
+    '  function handleClick() {\n    save();\n  }\n' +
+    '  return <button onClick={handleClick}>Save</button>;\n}\n',
+  'src/app/OpenButton.tsx':
+    "import { memo } from 'react';\n\n" +
+    'export const OpenButton = memo(({ open }: { open: () => void }) => {\n' +
+    '  const handleClick = () => open();\n' +
+    '  return <button onClick={handleClick}>Open</button>;\n});\n',
+  'src/app/useKeys.ts':
+    "import { useEffect } from 'react';\n\n" +
+    'export function useKeys(press: (key: string) => void): void {\n  useEffect(() => {\n' +
+    '    const onKeyDown = (event: KeyboardEvent) => press(event.key);\n' +
+    "    window.addEventListener('keydown', onKeyDown);\n" +
+    "    return () => window.removeEventListener('keydown', onKeyDown);\n  }, [press]);\n}\n",
 };
 // Each React rule that eslint.base.js turns off as a duplicate, with a file it reports and the
 // rule that reports that file in its place.
@@ -969,7 +1002,7 @@ async function checkEachLeg(t, project) {
     const sources = Object.fromEntries(
       Object.entries(LINT_VIOLATIONS).map(([file, [, content]]) => [file, content]),
     );
-    const reported = withFiles(project, sources, () => rulesESLintReports(project, 'src'));
+    const reported = withFiles(project, sources, () => rulesESLintReports(project, 'src', 'tests'));
     for (const [file, [rule]] of Object.entries(LINT_VIOLATIONS)) {
       if (rule)
         assert.ok(reported[file]?.includes(rule), `${file}: ${reported[file]}, not ${rule}`);
