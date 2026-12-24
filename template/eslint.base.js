@@ -34,7 +34,7 @@ const NOT_RELATIVE =
   'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.';
 
 const NOT_IN_A_BROWSER =
-  'Only Node has this global, and src/ runs in a browser. Use a web API, such as btoa or TextEncoder for Buffer. For process.env, use import.meta.env, where Vite gives the app only the variables whose name starts with VITE_.';
+  'Only Node has this global, and src/ runs in a browser. Use a web API, such as btoa or TextEncoder for Buffer. For process.env.NODE_ENV, use import.meta.env.PROD or import.meta.env.DEV. For another variable of process.env, use import.meta.env, where Vite gives the app only those whose name starts with VITE_.';
 const NODE_GLOBALS = Object.keys(globals.node)
   .filter((name) => !(name in globals.browser))
   .map((name) => ({ name, message: NOT_IN_A_BROWSER }));
