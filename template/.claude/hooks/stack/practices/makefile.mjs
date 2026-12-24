@@ -104,14 +104,14 @@ function blocks(logicals) {
       defined.parts.push(...parts);
       defined.depth += Number(DEFINE.test(directive)) - Number(ENDEF.test(directive));
       if (defined.depth === 0) {
-        openBranch(open).push({ unread: defined.parts, defines: defined.name });
+        innermostBranch(open).push({ unread: defined.parts, defines: defined.name });
         defined = null;
       }
     } else if (DEFINE.test(directive)) {
       defined = { parts: [...parts], depth: 1, name: DEFINE.exec(directive)[3] };
     } else if (IF.test(directive)) {
       const condition = { branches: [[]] };
-      openBranch(open).push(condition);
+      innermostBranch(open).push(condition);
       open.push(condition);
     } else if (ELSE.test(directive) && open.length > 1) {
       open.at(-1).branches.push([]);
@@ -119,18 +119,17 @@ function blocks(logicals) {
     } else if (ENDIF.test(directive) && open.length > 1) {
       close(open.pop());
     } else if (ELSE.test(directive) || ENDIF.test(directive)) {
-      openBranch(open).push({ unread: parts });
+      innermostBranch(open).push({ unread: parts });
     } else {
-      openBranch(open).push({ parts });
+      innermostBranch(open).push({ parts });
     }
   }
-  if (defined) openBranch(open).push({ unread: defined.parts, defines: defined.name });
+  if (defined) innermostBranch(open).push({ unread: defined.parts, defines: defined.name });
   while (open.length > 1) close(open.pop());
   return top.branches[0];
 }
 
-// The items of the innermost branch still open.
-function openBranch(open) {
+function innermostBranch(open) {
   return open.at(-1).branches.at(-1);
 }
 

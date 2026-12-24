@@ -442,10 +442,9 @@ function flagName(tool, written) {
   return { name: knownName(tool, negated ? written.slice(3) : written), negated };
 }
 
-// The name a tool's table knows a flag by.
-function knownName(tool, text) {
-  const spelled = tool.spelled ? tool.spelled(text) : text;
-  return tool.aliases[text] ?? tool.aliases[spelled] ?? spelled;
+function knownName(tool, flag) {
+  const spelled = tool.spelled ? tool.spelled(flag) : flag;
+  return tool.aliases[flag] ?? tool.aliases[spelled] ?? spelled;
 }
 
 function typed(value) {

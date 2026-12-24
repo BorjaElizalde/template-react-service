@@ -34,7 +34,8 @@ const NOT_A_COMPONENT_TYPE =
 // in `const Page = memo(() => {})`.
 const COMPONENT_OR_HOOK_NAME = '/^([A-Z]|use[A-Z])/';
 const COMPONENT_OR_HOOK = `:matches(:function[id.name=${COMPONENT_OR_HOOK_NAME}], VariableDeclarator[id.name=${COMPONENT_OR_HOOK_NAME}] :function)`;
-const NAMED_FUNCTION = ':matches(FunctionDeclaration, VariableDeclarator > :function)';
+const NAMED_FUNCTION =
+  ':matches(FunctionDeclaration, VariableDeclarator > :function, VariableDeclarator > :matches(TSAsExpression, TSSatisfiesExpression) > :function)';
 const NOT_RELATIVE =
   'Relative imports are not allowed. Use absolute imports with the @app/, @shared/ or @features/ aliases.';
 
