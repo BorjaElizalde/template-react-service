@@ -89,6 +89,14 @@ const LINT_VIOLATIONS = {
     "import { double } from './double';\n\nexport const four = double(2);\n",
   ],
   'src/app/shout.ts': ['no-console', LOGS],
+  'src/app/encoded.ts': [
+    'no-restricted-globals',
+    "export const encoded = (text: string) => Buffer.from(text).toString('base64');\n",
+  ],
+  'src/app/folder.ts': [
+    'no-restricted-globals',
+    'export const folder = () => globalThis.process.cwd();\n',
+  ],
   'src/app/here.ts': [
     'no-restricted-imports',
     "import here from '.';\n\nexport const value = here;\n",
@@ -265,6 +273,7 @@ const SCRIPTS = {
   'tools/build.cts': `${UNUSED}module.exports = { out: 'dist' };\n`,
   'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
   'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
+  'tests/globalSetup.ts': `${UNUSED}export const port = process.env.PORT;\n`,
   'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
   'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
 };
