@@ -159,6 +159,11 @@ const LINT_VIOLATIONS = {
     'type User = { name: string };\n\n' +
       'export const userOf = (id: number): User => id as unknown as User;\n',
   ],
+  'src/app/author.ts': [
+    '@typescript-eslint/consistent-type-assertions',
+    'type Author = { name: string };\n\n' +
+      "export const author = { name: 'Ada', nmae: 'Ada' } as Author;\n",
+  ],
   'src/app/params.ts': [
     '@typescript-eslint/no-non-null-assertion',
     'export const idOf = (params: { id?: string }): string => params.id!;\n',
