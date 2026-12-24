@@ -160,8 +160,10 @@ under a name the template doesn't use is the project's, and an update keeps it.
   template's list, so start it from the list `eslint.base.js` exports: `restrictedSyntax`,
   `restrictedProperties` or `restrictedImports`. These lists and the base's other rules for the
   app, such as the React rules and `no-console`, reach only `src/` and `tests/`, so an entry that
-  sets one of them gives `files: ['src/**', 'tests/**']`. `react-service/no-literal-string` is off
-  until the project turns it on, for the folders whose copy is in a messages catalog.
+  sets one of them gives `files: ['src/**', 'tests/**']`. An entry that sets `no-restricted-globals`
+  for `src/` replaces the template's ban on Node's globals there, such as `Buffer` and `process`.
+  `react-service/no-literal-string` is off until the project turns it on, for the folders whose copy
+  is in a messages catalog.
 - **TypeScript**, **knip** and **Vitest**: their settings go in `tsconfig.json`, `knip.js` and
   `vitest.config.ts`. `make typecheck` checks each file that `include` matches, whether git holds
   it or not, so a TypeScript file that git ignores and no file imports, such as a scratch file,
