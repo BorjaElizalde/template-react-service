@@ -1,7 +1,7 @@
 # React service conventions
 
-These conventions load in every session, since a rule with paths cannot load for a file that does
-not exist yet. The rules beside this one give the detail, and each loads for the files it governs.
+These conventions load in every session. The rules beside this one give the detail, and each loads
+when a session reads or writes a file it governs.
 
 ESLint owns each check it can decide from syntax, paths, imports or an exact list of class names.
 Architecture, cohesion, the meaning of copy and accessibility need judgment, so they stay in these

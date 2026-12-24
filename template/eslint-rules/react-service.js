@@ -248,8 +248,7 @@ const reactService = {
         };
       },
     },
-    // Mechanical half of the design-system rule in .claude/rules/; the judgment half (which token
-    // fits, capitalization) stays prose — no rule can pick a token.
+    // Mechanical half of the design-system rule in .claude/rules/: no lint rule can pick a token.
     'design-tokens': {
       meta: {
         type: 'problem',

@@ -6,8 +6,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-// The checks read the base files of the checkout they are in. This one holds the template's files
-// as a project with every part gets them: eslint.base.js is rendered, without its Jinja lines.
+// The checks read the base files of their own checkout, so they run from a rendered template.
 const ROOT = resolve(import.meta.dirname, '../..');
 const CHECKOUT = mkdtempSync(join(tmpdir(), 'practices-'));
 process.on('exit', () => rmSync(CHECKOUT, { recursive: true, force: true }));
