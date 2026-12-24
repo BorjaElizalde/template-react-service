@@ -27,10 +27,11 @@ paths:
   and only with `page.route`: `e2e/fixtures.ts` holds the routes that specs share, and a spec may
   add the routes its scenario needs in its own body
 - `make gate` runs the specs in `e2e/`, and other worktrees may run theirs at the same time. So
-  `webServer` in `playwright.config.ts` sets no `reuseExistingServer`, which can test another
-  worktree's app, and no fixed port, which fails while another server has it. Its `wait` reads
-  the port that Vite picked, as in `wait: { stdout: /localhost:(?<app_port>\d+)/ }`, and
-  `baseURL` takes it from `process.env.APP_PORT`
+  `webServer` in `playwright.config.ts` sets no `reuseExistingServer`: a run could then test
+  another worktree's app. It sets no fixed port either: the run fails while another server has that
+  port. Its `wait` reads the port that Vite picked, as in
+  `wait: { stdout: /localhost:(?<app_port>\d+)/ }`, and `baseURL` takes it from
+  `process.env.APP_PORT`
 - A fixture holds only what the scenario needs. Use the seed data: do not invent a value that
   looks real only to keep an assertion
 - Find an element by its role or its label, as a user does, never by a test ID

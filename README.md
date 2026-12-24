@@ -171,11 +171,12 @@ under a name the template doesn't use is the project's, and an update keeps it.
   `@vitejs/plugin-react`'s README shows, and `make test` runs them too. That file imports neither
   `vitest.base.ts` nor `vitest.config.ts`.
 - **Playwright**: `make gate` runs the end-to-end specs once the project has an `e2e/` folder. Add
-  `@playwright/test` to `devDependencies`, and write a `playwright.config.ts` with
-  `testDir: 'e2e'`: without it, Playwright runs Vitest's tests in `tests/` too. The first run for
-  each Playwright version downloads its browsers, about 500 MB. On Linux, run
-  `npx playwright install-deps` once, for the system libraries the browsers need. The `.gitignore`
-  lists `test-results/` and `playwright-report/`: add both to one that an older release wrote.
+  `@playwright/test` to `devDependencies`, and `@types/node` for the `process.env` that the config
+  reads the app's port from. Write a `playwright.config.ts` with `testDir: 'e2e'`: without it,
+  Playwright runs Vitest's tests in `tests/` too. The first run for each Playwright version
+  downloads its browsers, about 500 MB. On Linux, run `npx playwright install-deps` once, for the
+  system libraries the browsers need. The `.gitignore` lists `test-results/` and
+  `playwright-report/`: add both to one that an older release wrote.
 - **Prettier**: a file it must leave as written goes in `.prettierignore`, with the reason the
   rules in `.claude/rules/` ask for.
 - **jscpd**: a copy that must stay goes between `// jscpd:ignore-start` and `// jscpd:ignore-end`,
