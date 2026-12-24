@@ -39,9 +39,6 @@ paths:
 - A `*Base` component exists only while two or more sibling variants wrap it. The Base holds what
   the variants share, and each variant gives what differs. When the last sibling leaves, fold the
   Base into the variant that remains, in the same change
-- `<Heading level={1|2|3}>` owns headings. Pick the level the document outline needs and let the
-  size follow. When a surface needs another size, override it with a typography utility and keep
-  the level
 
 ## Ownership and placement
 

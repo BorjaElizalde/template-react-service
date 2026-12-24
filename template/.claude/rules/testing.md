@@ -21,9 +21,11 @@ paths:
   saw, never a stand-in for it. A made-up example: a test that checks a card's box is in the
   viewport passes while the card's body renders at zero height
 - Never mock an internal function, hook or module. A Vitest test that needs the API calls the
-  real backend, which `tests/globalSetup.ts` starts with seed data, and asserts against that data
-- Only a Playwright end-to-end spec stubs the API, and only with `page.route`: `e2e/fixtures.ts`
-  owns the shared routes, and a spec may add the routes its scenario needs in its own body
+  real backend and asserts against its seed data. `tests/globalSetup.ts` starts that backend, and
+  runs only when `vitest.config.ts` names it in `globalSetup`
+- No Vitest test stubs the API. In a project with Playwright end-to-end specs, a spec may stub it,
+  and only with `page.route`: `e2e/fixtures.ts` holds the routes that specs share, and a spec may
+  add the routes its scenario needs in its own body
 - A fixture holds only what the scenario needs. Use the seed data: do not invent a value that
   looks real only to keep an assertion
 - Find an element by its role or its label, as a user does, never by a test ID

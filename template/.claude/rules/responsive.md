@@ -2,7 +2,7 @@
 paths:
   - "src/**/*Mobile.tsx"
   - "src/**/*Desktop.tsx"
-  - "src/shared/hooks/useIsMobile.ts"
+  - "src/**/useIsMobile.ts"
 ---
 [//]: # (From the react-service template: change the template, not this copy.)
 
@@ -38,8 +38,8 @@ Seam                 the one viewport branch: pane sizes, injected behavior
 - Branch at a seam, never inside a reusable leaf. A screen has more than one seam when sections
   that are arranged independently really differ
 - A seam owns the viewport decision, the pane sizes and the injected behavior. `useIsMobile()`,
-  from `@shared/hooks/useIsMobile`, is called only in a seam. A leaf takes props and adapts inside
-  with Tier 1 or 2
+  from `useIsMobile.ts`, is called only in a seam. A leaf takes props and adapts inside with Tier 1
+  or 2
 - Business logic stays in shared hooks and pure derivations. Interaction state that only mobile
   has may wrap a shared mutation, and never repeats a business rule
 - The owner computes what depends on the viewport, such as tick density, page size or whether a
