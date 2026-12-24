@@ -34,10 +34,10 @@ paths:
 ## Components and structure
 
 - Components are function declarations with typed props
-- Define a named function at module level, in tests too, and pass it the values it needs. Only a
-  component or a hook holds named functions of its own, and only those that read its props, state
-  or other local values, such as an event handler. Lint reports one inside any other function
-  (`no-restricted-syntax`)
+- Define a named function at module level, in `src/` and in `tests/`, and pass it the values it
+  needs. Only a component or a hook holds named functions of its own, and only those that read its
+  props, state or other local values, such as an event handler. Lint reports one inside any other
+  function (`no-restricted-syntax`)
 - A feature is flat: no `ui/` or `layouts/` folder inside it
 - A `*Base` component exists only while two or more sibling variants wrap it. The Base holds what
   the variants share, and each variant gives what differs. When the last sibling leaves, fold the
