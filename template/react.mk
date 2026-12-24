@@ -12,7 +12,7 @@ BIN := node_modules/.bin
 INSTALLED := node_modules/.package-lock.json
 
 .PHONY: commit-hooks lint lint-check formatted-files typecheck dead-code placement duplication \
-  test vulnerabilities gate
+  test e2e vulnerabilities gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
@@ -31,7 +31,7 @@ $(INSTALLED): package.json package-lock.json
 	npm ci
 	@touch $@
 
-lint lint-check typecheck dead-code duplication test: $(INSTALLED)
+lint lint-check typecheck dead-code duplication test e2e: $(INSTALLED)
 
 # The template's own files at the project's root. The template's tests check them, so ESLint,
 # prettier and jscpd leave them out: a project whose tool is newer than the template's could not
@@ -89,6 +89,16 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
+# The install downloads the browsers that the machine lacks for the project's Playwright version.
+# --with-deps adds the system libraries they need. It takes sudo, so only GitHub Actions runs it.
+e2e: ## Run the end-to-end specs with Playwright, or skip them when there is no e2e/ folder.
+ifeq ($(wildcard e2e),)
+	@echo "playwright skipped: no e2e/ folder"
+else
+	$(BIN)/playwright install $(if $(GITHUB_ACTIONS),--with-deps)
+	$(BIN)/playwright test --forbid-only
+endif
+
 # In GitHub Actions, a line that starts with ::error:: shows as an annotation on the run.
 ANNOTATION := $(if $(GITHUB_ACTIONS),::error::)
 # Runs the command after it, and fails it after 10 s. npm's --fetch-timeout leaves the connection
@@ -106,5 +116,5 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "that only another one brings; else remove or replace the package that brings it. On a" \
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
-gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
+gate: lint-check typecheck dead-code placement duplication test e2e vulnerabilities ## Run every local check.
 	@echo "All gate checks passed!"

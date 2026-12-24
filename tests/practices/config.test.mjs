@@ -1825,32 +1825,32 @@ cases(
 );
 
 const IF_LEG =
-  'include react.mk\n\ne2e:\n\tif [ -d e2e ]; then $(BIN)/vitest run --project e2e; fi\n\n' +
-  'gate: e2e\n';
+  'include react.mk\n\nsmoke:\n\tif [ -d e2e ]; then $(BIN)/vitest run --project e2e; fi\n\n' +
+  'gate: smoke\n';
 const SUB_MAKE_LEG = 'include react.mk\n\napi-gate:\n\t$(MAKE) -C api gate\n\ngate: api-gate\n';
 const DEFINED_LEG =
   'include react.mk\n\ndefine E2E\n$(BIN)/vitest run --project e2e\nendef\n\n' +
-  'e2e:\n\t$(E2E)\n\ngate: e2e\n';
+  'smoke:\n\t$(E2E)\n\ngate: smoke\n';
 const PATTERN_LEG =
   'include react.mk\n\n%.check:\n\t$(BIN)/vitest run --project $*\n\ngate: e2e.check\n';
 const STATIC_PATTERN_LEG =
-  'include react.mk\n\ne2e smoke: %:\n\t$(BIN)/vitest run --project $@\n\ngate: e2e\n';
+  'include react.mk\n\nsmoke slow: %:\n\t$(BIN)/vitest run --project $@\n\ngate: smoke\n';
 const DOUBLE_COLON_LEG =
-  'include react.mk\n\ne2e::\n\t$(BIN)/vitest run --project e2e\n\ngate: e2e\n';
+  'include react.mk\n\nsmoke::\n\t$(BIN)/vitest run --project e2e\n\ngate: smoke\n';
 
 cases(
   'a leg of the gate whose recipe the reader does not read',
   [
-    ['a shell if, dropped from the gate', STOP, IF_LEG, 'gate: e2e', 'gate:'],
+    ['a shell if, dropped from the gate', STOP, IF_LEG, 'gate: smoke', 'gate:'],
     ['a pattern rule, dropped from the gate', STOP, PATTERN_LEG, 'gate: e2e.check', 'gate:'],
     [
       'a static pattern rule, dropped from the gate',
       STOP,
       STATIC_PATTERN_LEG,
-      'gate: e2e',
+      'gate: smoke',
       'gate:',
     ],
-    ['a double-colon rule, dropped from the gate', STOP, DOUBLE_COLON_LEG, 'gate: e2e', 'gate:'],
+    ['a double-colon rule, dropped from the gate', STOP, DOUBLE_COLON_LEG, 'gate: smoke', 'gate:'],
     [
       'a pattern rule, kept while a target is added',
       SILENT,
@@ -1865,13 +1865,13 @@ cases(
       'gate: api-gate',
       'gate:',
     ],
-    ['a define block, dropped from the gate', STOP, DEFINED_LEG, 'gate: e2e', 'gate:'],
+    ['a define block, dropped from the gate', STOP, DEFINED_LEG, 'gate: smoke', 'gate:'],
     [
       'a shell if, kept while a target is added',
       SILENT,
       IF_LEG,
-      '\ngate: e2e',
-      '\ndev:\n\t$(BIN)/vite\n\ngate: e2e',
+      '\ngate: smoke',
+      '\ndev:\n\t$(BIN)/vite\n\ngate: smoke',
     ],
     ['a shell if, reworded', SILENT, IF_LEG, '--project e2e', '--project e2e --reporter dot'],
   ],

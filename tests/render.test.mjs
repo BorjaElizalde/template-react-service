@@ -89,6 +89,21 @@ const BUILT = {
     "it('runs double as the build ships it', () => {\n" +
     "  expect(String(double)).toContain('value + value');\n});\n",
 };
+// A project with an end-to-end spec, whose Playwright config starts the app as testing.md says.
+const WITH_A_SPEC = {
+  'playwright.config.ts':
+    "import { defineConfig } from '@playwright/test';\n\nexport default defineConfig({\n" +
+    "  testDir: 'e2e',\n  webServer: {\n    command: 'node_modules/.bin/vite',\n" +
+    '    wait: { stdout: /localhost:(?<app_port>\\d+)/ },\n  },\n' +
+    '  use: { baseURL: `http://localhost:${process.env.APP_PORT}` },\n});\n',
+  'vite.config.ts':
+    "import react from '@vitejs/plugin-react';\nimport { defineConfig } from 'vite';\n\n" +
+    'export default defineConfig({ plugins: [react()], resolve: { tsconfigPaths: true } });\n',
+  'e2e/home.spec.ts':
+    "import { expect, test } from '@playwright/test';\n\n" +
+    "test('shows the doubled number', async ({ page }) => {\n  await page.goto('/');\n" +
+    "  await expect(page.getByText('42')).toBeVisible();\n});\n",
+};
 const component = (name, markup) => `export function ${name}() {\n  return ${markup};\n}\n`;
 // Each file breaks one rule of eslint.base.js, which ESLint must report under this id.
 const LINT_VIOLATIONS = {
@@ -395,6 +410,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkDuplication(t, project);
   await checkFileNames(t, project);
   await checkAProjectWithoutTests(t, out, project);
+  await checkAProjectWithASpec(t, out, project);
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
   await checkAnUpdateThatBringsTheVitestBase(t, out, versions);
@@ -1633,6 +1649,38 @@ async function checkAProjectWithoutTests(t, out, project) {
   renameSync(join(out, 'tests'), tests);
 }
 
+async function checkAProjectWithASpec(t, out, project) {
+  const withASpec = join(out, 'with-a-spec');
+  cpSync(project, withASpec, { recursive: true, verbatimSymlinks: true });
+  run('npm', ['install', '--save-dev', '@playwright/test', '@types/node'], { cwd: withASpec });
+  writeFiles(withASpec, WITH_A_SPEC);
+  commit(withASpec, 'spec');
+  const withSpec = (change, check) => withChanged(withASpec, 'e2e/home.spec.ts', change, check);
+  await t.test('make gate fails on an end-to-end spec that fails, and names it', () => {
+    withSpec(
+      (text) => text.replace('42', '43'),
+      () => {
+        const { ok, output } = outcome('make', ['-s', '-C', withASpec, 'gate']);
+        assert.ok(!ok, `make gate passed\n${output}`);
+        assert.match(output, /1 failed\s+e2e\/home\.spec\.ts/);
+      },
+    );
+  });
+  await t.test(
+    'make gate passes a spec that opens the app, and leaves no file that git shows',
+    () => {
+      assertMakes(withASpec, 'gate');
+      assert.equal(git(withASpec, 'status', '--porcelain'), '');
+    },
+  );
+  await t.test('make e2e fails on a focused spec', () => {
+    withSpec(
+      (text) => text.replace('test(', 'test.only('),
+      () => assertFails(withASpec, 'e2e'),
+    );
+  });
+}
+
 async function checkTheCommitHooks(t, project) {
   // The shared pre-commit hooks run the project's own tools, so they read the same base settings.
   git(project, 'add', '-A');
@@ -1889,6 +1937,8 @@ async function checkWhatGitIgnores(t, project) {
       'node_modules/react/index.js',
       'coverage/index.html',
       'dist/index.html',
+      'test-results/.last-run.json',
+      'playwright-report/index.html',
     ];
     assert.deepEqual(
       ignored.filter((path) => !ignores(path)),
