@@ -22,19 +22,6 @@ export const DURABILITY =
   ' change? Say what holds, not what changed: no versions it moved from, no past bugs, no' +
   ' "now", "no longer", "since" or "used to".';
 
-// The tools that check the code, whose docs a stop sends the agent to first.
-const CHECKERS = [
-  'ESLint',
-  'typescript-eslint',
-  'TypeScript',
-  'Prettier',
-  'Vitest',
-  'Playwright',
-  'knip',
-  'jscpd',
-  'gitleaks',
-];
-
 // A Tried sentence starts the text or follows a full stop or a line break.
 const TRIED = /(?:^|[.\n])\s*tried\s/i;
 
@@ -47,18 +34,16 @@ export function reasonForm(text) {
   );
 }
 
-export function reasonSteps(doing, it) {
-  return (
-    `First stop and check whether ${doing} is really the only way. Read the current` +
-    ` documentation: the rule's page in the tool's docs (${CHECKERS.join(', ')}) and the docs` +
-    ' of any library involved; a newer version often adds a setting, an idiom or a typed API' +
-    ' that makes the skip unnecessary. Then look for a cleaner approach: fix the code so the' +
-    " check passes, narrow the construct, restructure, or use the idiom the rule's docs give as" +
-    ` its fix. If one works, use it and drop ${it}.\n` +
-    `Keep ${it} only if no approach leaves the project easier to maintain. Its reason then says` +
-    ' why this is the most maintainable option and why each alternative was discarded, in this' +
-    ' form: <why this is right here>. Tried <alternative>, but <why it was discarded>. Write' +
-    ' one "Tried ..., but ..." sentence per alternative, the rule\'s documented fix among them.' +
-    ' The hook checks only this form; review judges whether the reason holds.\n'
-  );
-}
+export const REASON_STEPS =
+  'First stop and check whether skipping the check is really the only way. Read the current' +
+  " documentation: the rule's page in the tool's docs (ESLint, typescript-eslint, TypeScript," +
+  ' Prettier, Vitest, Playwright, knip, jscpd) and the docs of any library involved; a newer' +
+  ' version often adds a setting, an idiom or a typed API that makes the skip unnecessary. Then' +
+  ' look for a cleaner approach: fix the code so the check passes, narrow the construct,' +
+  " restructure, or use the idiom the rule's docs give as its fix. If one works, use it and drop" +
+  ' the skipped check.\n' +
+  'Keep the skipped check only if no approach leaves the project easier to maintain. Its reason' +
+  ' then says why this is the most maintainable option and why each alternative was discarded,' +
+  ' in this form: <why this is right here>. Tried <alternative>, but <why it was discarded>.' +
+  ' Write one "Tried ..., but ..." sentence per alternative, the rule\'s documented fix among' +
+  ' them. The hook checks only this form; review judges whether the reason holds.\n';

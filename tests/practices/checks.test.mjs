@@ -19,7 +19,7 @@ cases(
       'const rate = ( // @ts-ignore\n',
     ],
     ['a script with no skip', SILENT, MODULE, 'const rate = ( // the provider pads it\n'],
-    ['a tsconfig', SILENT, 'tsconfig.json', '{ "compilerOptions": { "strict": false }\n'],
+    ['a tsconfig', SILENT, 'tsconfig.json', '{\n  // The alias of the client.\n'],
   ],
   (want, rel, content) => answers(writeCall(rel, content), want),
 );
@@ -62,11 +62,6 @@ cases(
 cases(
   'a file no check reads is silent',
   [
-    [
-      'a CI workflow',
-      '.github/workflows/gate.yaml',
-      'jobs:\n  gate:\n    continue-on-error: true\n',
-    ],
     ['a stylesheet', 'src/app/app.css', '/* eslint-disable */\n.orders { color: red; }\n'],
     ['package.json', 'package.json', '{ "name": "web-app" }\n'],
   ],
