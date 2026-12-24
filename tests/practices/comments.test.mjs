@@ -58,6 +58,8 @@ cases(
       '# eslint never reads this file.\nname: web\n',
     ],
     ['in .prettierignore, above a reasoned path', '.prettierignore', '# The generated client.\n'],
+    ['in .gitleaksignore', '.gitleaksignore', '# The public demo key.\n'],
+    ['in .gitleaks.toml', '.gitleaks.toml', '# The test keys.\n[extend]\n'],
   ],
   (rel, content) => answers(editCall(rel, '', content), REMIND),
 );

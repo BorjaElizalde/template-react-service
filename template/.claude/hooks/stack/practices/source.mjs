@@ -11,18 +11,6 @@ const CHECKOUT = new URL('../../../..', import.meta.url);
 // so a checkout with no node_modules still checks every other file.
 export let ts;
 
-const SCRIPT_KINDS = {
-  ts: 'TS',
-  mts: 'TS',
-  cts: 'TS',
-  tsx: 'TSX',
-  jsx: 'JSX',
-  js: 'JS',
-  mjs: 'JS',
-  cjs: 'JS',
-  json: 'JSON',
-};
-
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
 const MARKER =
@@ -41,8 +29,7 @@ export function parse(rel, lines) {
 // comments after them.
 export function read(rel, lines) {
   ts ??= typescript();
-  const kind = ts.ScriptKind[SCRIPT_KINDS[rel.split('.').pop()]];
-  const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true, kind);
+  const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true);
   return { file, comments: commentsOf(file), parses: file.parseDiagnostics.length === 0 };
 }
 

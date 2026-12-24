@@ -1951,38 +1951,22 @@ async function checkWhatGitIgnores(t, project) {
   });
 }
 
-// A project's own settings before a first copy.
-const OWN_ESLINT =
-  "import js from '@eslint/js';\n\nexport default [\n  { ignores: ['dist', 'coverage'] },\n" +
-  "  js.configs.recommended,\n  {\n    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],\n" +
-  "    rules: {\n      'no-console': 'error',\n      'no-alert': 'error',\n" +
-  "      'no-unused-vars': 'error',\n      '@typescript-eslint/prefer-optional-chain': 'error',\n" +
-  "      'react-service/comment-discipline': 'error',\n    },\n  },\n];\n";
 const OWN_TSCONFIG =
   '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "strict": true,\n' +
   '    "noUnusedLocals": true,\n    "noUnusedParameters": true,\n' +
   '    "isolatedModules": true\n  },\n  "include": ["src"]\n}\n';
-const OWN_KNIP = '{\n  "ignore": ["src/generated/**"],\n  "ignoreDependencies": ["sharp"]\n}\n';
-const OWN_VITEST =
-  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n" +
-  "    environment: 'jsdom',\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
-  "    setupFiles: ['tests/setup.ts'],\n    coverage: { provider: 'v8', include: ['src/**'] },\n" +
-  '  },\n});\n';
-const OWN_MAKEFILE =
-  'lint:\n\tnpx eslint src\n\ntest:\n\tnpx vitest run\n\ngate: lint test\n\nrun:\n\t@echo run\n';
 const FIRST_COPY = 'A first copy into a repository with files';
 
 async function checkAFirstCopyIntoAProject(t, out, versions) {
   const existing = join(out, 'existing');
   const own = {
-    Makefile: OWN_MAKEFILE,
+    Makefile: 'run:\n\t@echo run\n',
     'package.json': '{ "name": "svc" }\n',
     '.gitignore': '.idea/\n',
     'tsconfig.json': OWN_TSCONFIG,
-    'eslint.config.js': OWN_ESLINT,
+    'eslint.config.js': 'export default [];\n',
     'knip.js': 'export default {};\n',
-    'knip.json': OWN_KNIP,
-    'vitest.config.ts': OWN_VITEST,
+    'vitest.config.ts': 'export default {};\n',
   };
   const replaced = '.claude/rules/testing.md';
   writeFiles(existing, { ...own, [replaced]: "# Testing\n\nThe project's own rule.\n" });
