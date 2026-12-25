@@ -1,55 +1,21 @@
 // From the react-service template: change the template, not this copy.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 
 import { COVERAGE_RANGE, coverageHint, eslintDirective, prettierIgnores } from './directives.mjs';
 
 const require = createRequire(import.meta.url);
-export const CHECKOUT = new URL('../../../..', import.meta.url);
-
-// The lines of a file of the checkout, or null when it has none there.
-export function linesOnDisk(rel) {
-  try {
-    return readFileSync(fileURLToPath(new URL(rel, CHECKOUT)), 'utf8').split('\n');
-  } catch {
-    return null;
-  }
-}
+const CHECKOUT = new URL('../../../..', import.meta.url);
 
 // The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
 // so a checkout with no node_modules still checks every other file.
 export let ts;
-
-const SCRIPT_KINDS = {
-  ts: 'TS',
-  mts: 'TS',
-  cts: 'TS',
-  tsx: 'TSX',
-  jsx: 'JSX',
-  js: 'JS',
-  mjs: 'JS',
-  cjs: 'JS',
-  json: 'JSON',
-  jsonc: 'JSON',
-};
-export const CODE_EXTENSIONS = Object.keys(SCRIPT_KINDS).filter(
-  (extension) => SCRIPT_KINDS[extension] !== 'JSON',
-);
 
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
 const MARKER =
   /^(@ts-|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
 const QUOTED = /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/g;
-
-// A comment: its text as written, its words without its marks, its first and last line, whether
-// it stands alone on its lines, whether braces alone hold it, as JSX holds a comment, and, in a
-// script, where its text starts in the file.
-function comment(text, body, start, end, alone, inJsx = false, pos = undefined) {
-  return { text, body, start, end, alone, inJsx, pos };
-}
 
 // The syntax tree and comments of a script, or of JSON as tsconfig.json holds it, with comments;
 // null when the file does not parse.
@@ -63,8 +29,7 @@ export function parse(rel, lines) {
 // comments after them.
 export function read(rel, lines) {
   ts ??= typescript();
-  const kind = ts.ScriptKind[SCRIPT_KINDS[rel.split('.').pop()]];
-  const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true, kind);
+  const file = ts.createSourceFile(rel, lines.join('\n'), ts.ScriptTarget.Latest, true);
   return { file, comments: commentsOf(file), parses: file.parseDiagnostics.length === 0 };
 }
 
@@ -127,22 +92,23 @@ function trailingCommentsCanFollow(token) {
   return true;
 }
 
-// A comment stands alone when it starts its line, or when braces alone hold it, as JSX holds one.
+// A comment: its text as written, its body without its marks, and its first and last line. It
+// stands alone when it starts its line, or when braces alone hold it, as JSX holds one.
 function commentAt(file, pos, end) {
   const text = file.text.slice(pos, end);
   const start = file.getLineAndCharacterOfPosition(pos).line;
   const before = file.text.slice(file.getLineStarts()[start], pos).trim();
   const after = file.text.slice(end, file.getLineEndOfPosition(end)).trim();
   const inJsx = before === '{' && after === '}';
-  return comment(
+  return {
     text,
-    text.startsWith('//') ? text.slice(2).trim() : blockBody(text),
+    body: text.startsWith('//') ? text.slice(2).trim() : blockBody(text),
     start,
-    file.getLineAndCharacterOfPosition(end).line,
-    before === '' || inJsx,
+    end: file.getLineAndCharacterOfPosition(end).line,
+    alone: before === '' || inJsx,
     inJsx,
     pos,
-  );
+  };
 }
 
 function blockBody(text) {
@@ -158,7 +124,7 @@ export function hashComments(lines) {
   return lines.flatMap((line, at) => {
     const text = hashComment(line);
     if (text === null) return [];
-    return [comment(text, text.replace(/^#+\s?/, ''), at, at, line.trimStart().startsWith('#'))];
+    return [{ text, body: text.replace(/^#+\s?/, ''), start: at, end: at }];
   });
 }
 
