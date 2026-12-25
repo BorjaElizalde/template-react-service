@@ -6,7 +6,7 @@ import {
   eslintDirective,
   prettierIgnores,
 } from './directives.mjs';
-import { reasonForm, reasonSteps, short, stop } from './practice.mjs';
+import { REASON_STEPS, reasonForm, short, stop } from './practice.mjs';
 import { skippedTests } from './skipped-tests.mjs';
 import { commentOn, commentsAbove, commentsOnLine, lineOf } from './source.mjs';
 
@@ -50,8 +50,7 @@ export function* check(edit, fresh, old) {
     .sort((one, other) => one.at - other.at)
     .map(({ at, form }) => `- \`${short(edit.new[at])}\`\n  Write it in this form: ${form}`)
     .join('\n');
-  const steps = reasonSteps('skipping the check', 'the skipped check');
-  yield stop(`${STOPPED}${steps}${WHERE_THE_REASON_GOES}${skips}`);
+  yield stop(`${STOPPED}${REASON_STEPS}${WHERE_THE_REASON_GOES}${skips}`);
 }
 
 // For each kind, as many of its skips without a reason as the edit adds, those on the lines it
