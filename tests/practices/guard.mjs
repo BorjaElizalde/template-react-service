@@ -35,13 +35,11 @@ function editBetween(rel, before, after) {
   const old = before.split('\n');
   const fresh = after.split('\n');
   const oldLines = new Set(old.map((line) => line.trim()));
-  const freshLines = new Set(fresh.map((line) => line.trim()));
   return {
     rel,
     old,
     new: fresh,
     addedAt: new Set(fresh.flatMap((line, at) => (oldLines.has(line.trim()) ? [] : [at]))),
-    removed: old.filter((line) => !freshLines.has(line.trim())),
   };
 }
 

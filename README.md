@@ -62,6 +62,16 @@ uvx copier update -a .copier-answers.react-service.yaml
 
 With Renovate, each release comes as an update PR.
 
+The copy asks which parts the app has: a design system with Tailwind, server data with TanStack
+Query, copy in a messages catalog, and error reports to Sentry. Each part brings its rule file in
+`.claude/rules/`, and `design-system` also makes lint ban a raw heading and Tailwind's own colors
+and sizes. No part brings a library or a component. Every part is picked at first, so take off the
+ones the app does not have. To change the answer later, name every part the app has then:
+
+```bash
+uvx copier update -a .copier-answers.react-service.yaml --data 'parts=[data-layer, observability]'
+```
+
 The template brings the checks, not the app. The checks expect a Vite app with its code in `src/`
 and its tests in `tests/`: `src/app/` and `src/main.tsx` start the app, `src/features/` holds the
 features, and `src/shared/` holds what two or more of them use. The first install of the
@@ -90,8 +100,8 @@ the repository has, such as `.claude/settings.json`, a rule in `.claude/rules/` 
 `.github/workflows/gate.yaml`: answer yes, since the template owns these files and each update
 changes them. With no terminal, as in a Claude session, Copier stops at its first question. Give
 such a copy `--defaults --overwrite`, and `--data` for `issues_repo` and `package_name`, which have
-no default. With `--defaults` alone, Copier stops at the first file it would replace and leaves the
-repository half copied.
+no default, and for `parts`, whose default is every part. With `--defaults` alone, Copier stops at
+the first file it would replace and leaves the repository half copied.
 
 Then merge by hand, in three parts. `make claude` and `make gate` run once the `Makefile` includes
 `react.mk`, and the merge is done when `make gate` passes.
@@ -150,8 +160,10 @@ under a name the template doesn't use is the project's, and an update keeps it.
   template's list, so start it from the list `eslint.base.js` exports: `restrictedSyntax`,
   `restrictedProperties` or `restrictedImports`. These lists and the base's other rules for the
   app, such as the React rules and `no-console`, reach only `src/` and `tests/`, so an entry that
-  sets one of them gives `files: ['src/**', 'tests/**']`. `react-service/no-literal-string` is off
-  until the project turns it on, for the folders whose copy is in a messages catalog.
+  sets one of them gives `files: ['src/**', 'tests/**']`. An entry that sets `no-restricted-globals`
+  for `src/` replaces the template's ban on Node's globals there, such as `Buffer` and `process`.
+  `react-service/no-literal-string` is off until the project turns it on, for the folders whose copy
+  is in a messages catalog.
 - **TypeScript**, **knip** and **Vitest**: their settings go in `tsconfig.json`, `knip.js` and
   `vitest.config.ts`. `make typecheck` checks each file that `include` matches, whether git holds
   it or not, so a TypeScript file that git ignores and no file imports, such as a scratch file,

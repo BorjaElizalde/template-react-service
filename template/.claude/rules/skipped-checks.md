@@ -6,10 +6,6 @@ paths:
   - "**/.knip.json"
   - "**/.knip.jsonc"
   - "**/.jscpd.json"
-  - "**/Makefile"
-  - "**/*.mk"
-  - "**/.pre-commit-config.yaml"
-  - "**/pre-commit.base.yaml"
   - ".prettierignore"
   - ".gitleaksignore"
   - ".gitleaks.toml"
@@ -54,8 +50,9 @@ paths:
   ```
 - knip reads a `knip.json` before `knip.js`, so a `knip.json` replaces the seeded settings whole:
   never add one
-- jscpd reads `.jscpd.json` only as plain JSON, and with a comment in it runs on its defaults,
-  which pass any copy. So the reason for a setting there goes in an item added to its `"//"` list
+- jscpd reads `.jscpd.json` only as plain JSON. With a comment in it, `make duplication` checks no
+  copy: jscpd passes any copy or fails every run, by its version. So the reason for a setting there
+  goes in an item added to its `"//"` list
 - The secret scan, gitleaks, skips a finding whose line holds `gitleaks:allow`, in a file of any
   type, and one whose fingerprint `.gitleaksignore` lists. In `.gitleaks.toml`, an entry under
   `commits`, `paths`, `regexes` or `stopwords` skips the findings it matches, one under
@@ -63,6 +60,6 @@ paths:
   gitleaks's own rules. The docs to read first are gitleaks's. Skip only a value that is not a
   secret: revoke a real secret and take it out of the code
 - gitleaks reads `gitleaks:allow` only on the finding's own line, so its reason goes after it
-  there, or on the comment lines above when that line would pass 100 columns. gitleaks reads a
-  whole `.gitleaksignore` line as the fingerprint, so a fingerprint's reason goes on the comment
-  lines above it
+  there, or on the comment lines above when that line would pass 100 columns
+- gitleaks reads a whole line of `.gitleaksignore` as the fingerprint, and Prettier a whole line of
+  `.prettierignore` as the path, so the reason for either goes on the comment lines above it
