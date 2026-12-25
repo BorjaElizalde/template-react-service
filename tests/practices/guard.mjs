@@ -1,26 +1,8 @@
 // The agentic guard's part of each case: the edit it hands the checks, and the answer it gives.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
-// The checks read the base files of their own checkout, so they run from a rendered template.
-const ROOT = resolve(import.meta.dirname, '../..');
-const CHECKOUT = mkdtempSync(join(tmpdir(), 'practices-'));
-process.on('exit', () => rmSync(CHECKOUT, { recursive: true, force: true }));
-cpSync(join(ROOT, 'template'), CHECKOUT, { recursive: true });
-symlinkSync(join(ROOT, 'node_modules'), join(CHECKOUT, 'node_modules'));
-const rendered = templateFile('eslint.base.js.jinja').replace(/^ *\{%.*%\}\n/gm, '');
-writeFileSync(join(CHECKOUT, 'eslint.base.js'), rendered);
-
-const checks = join(CHECKOUT, '.claude/hooks/stack/practices/checks.mjs');
-const { findings } = await import(pathToFileURL(checks));
-
-export function templateFile(rel) {
-  return readFileSync(join(CHECKOUT, rel), 'utf8');
-}
+import { findings } from '../../template/.claude/hooks/stack/practices/checks.mjs';
 
 export const STOP = 'stop';
 export const REMIND = 'remind';
@@ -53,13 +35,11 @@ function editBetween(rel, before, after) {
   const old = before.split('\n');
   const fresh = after.split('\n');
   const oldLines = new Set(old.map((line) => line.trim()));
-  const freshLines = new Set(fresh.map((line) => line.trim()));
   return {
     rel,
     old,
     new: fresh,
     addedAt: new Set(fresh.flatMap((line, at) => (oldLines.has(line.trim()) ? [] : [at]))),
-    removed: old.filter((line) => !freshLines.has(line.trim())),
   };
 }
 
