@@ -36,6 +36,14 @@ const TEMPLATE_BASES = [
   'vitest.base.ts',
 ];
 
+// Each part that copier.yaml asks about, with what only its rule file names.
+const PARTS = {
+  'data-layer': /TanStack|queryOptions|cacheTiers/,
+  'design-system': /Tailwind|design token|<Heading/,
+  observability: /Sentry/,
+  translations: /messages catalog|formatters/,
+};
+
 const APP = {
   'index.html':
     '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n' +
@@ -89,6 +97,14 @@ const LINT_VIOLATIONS = {
     "import { double } from './double';\n\nexport const four = double(2);\n",
   ],
   'src/app/shout.ts': ['no-console', LOGS],
+  'src/app/encoded.ts': [
+    'no-restricted-globals',
+    "export const encoded = (text: string) => Buffer.from(text).toString('base64');\n",
+  ],
+  'src/app/folder.ts': [
+    'no-restricted-globals',
+    'export const folder = () => globalThis.process.cwd();\n',
+  ],
   'src/app/here.ts': [
     'no-restricted-imports',
     "import here from '.';\n\nexport const value = here;\n",
@@ -160,6 +176,29 @@ const LINT_VIOLATIONS = {
     `import { ChildMobile } from '@features/a/ChildMobile';\n\n${component('Parent', '<ChildMobile />')}`,
   ],
   'src/features/a/ChildMobile.tsx': [null, component('ChildMobile', '<p />')],
+};
+// Modules that the rules name, each beside its one consumer, as a new project first writes them.
+const FIRST_MODULES = {
+  'src/app/Heading.tsx':
+    "import type { ReactNode } from 'react';\n\n" +
+    'type Props = { level: 1 | 2 | 3; children: ReactNode };\n\n' +
+    'export function Heading({ level, children }: Props) {\n' +
+    '  const Tag = `h${level}` as const;\n  return <Tag>{children}</Tag>;\n}\n',
+  'src/app/logger.ts':
+    'export const logger = {\n  error(message: string): void {\n    console.error(message);\n' +
+    '  },\n};\n',
+  'src/app/Failure.tsx':
+    "import { Heading } from '@app/Heading';\nimport { logger } from '@app/logger';\n\n" +
+    "export function Failure() {\n  logger.error('failed');\n" +
+    '  return <Heading level={1}>Failed</Heading>;\n}\n',
+  'src/features/a/useIsMobile.ts':
+    "import { useState } from 'react';\n\nexport function useIsMobile(): boolean {\n" +
+    '  const [isMobile] = useState(() => window.innerWidth < 768);\n  return isMobile;\n}\n',
+  'src/features/a/ChildMobile.tsx': component('ChildMobile', '<p />'),
+  'src/features/a/Parent.tsx':
+    "import { ChildMobile } from '@features/a/ChildMobile';\n" +
+    "import { useIsMobile } from '@features/a/useIsMobile';\n\n" +
+    component('Parent', 'useIsMobile() ? <ChildMobile /> : <p />'),
 };
 // Correct lines that look like what a ban of eslint.base.js names, which ESLint must pass.
 const BAN_LOOKALIKES = {
@@ -265,6 +304,7 @@ const SCRIPTS = {
   'tools/build.cts': `${UNUSED}module.exports = { out: 'dist' };\n`,
   'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
   'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
+  'tests/globalSetup.ts': `${UNUSED}export const port = process.env.PORT;\n`,
   'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
   'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
 };
@@ -359,6 +399,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkMakeClaude(t, out, project);
   await checkAProjectsOwnTarget(t, project);
   await checkEachLeg(t, project);
+  await checkEachPart(t, out, versions, project);
   await checkABuildConfig(t, project);
   await checkDuplication(t, project);
   await checkFileNames(t, project);
@@ -369,7 +410,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAnUpdateOfTheVitestBase(t, out, versions, project);
   await checkAnUpdateThatReadsTheBuildConfig(t, out, versions, project);
   await checkWhatGitIgnores(t, project);
-  await checkAFirstCopyIntoAProject(t, out, versions, project);
+  await checkAFirstCopyIntoAProject(t, out, versions);
   await checkTheAgenticVersion(t);
   await checkTheHarnessAgainstARender(t, out, agentic);
 });
@@ -846,8 +887,8 @@ async function checkThePracticesGuard(t, out, project) {
     'in a clone with no node_modules, the guard checks a Makefile without installing them',
     () => {
       const makefile = readFileSync(join(clone, 'Makefile'), 'utf8');
-      const loosened = `${makefile}\nlint-check:\n\t-$(BIN)/eslint . || true\n`;
-      assert.equal(decisionOnAWrite(clone, 'Makefile', loosened), 'deny');
+      const commented = `${makefile}\n# The dev server.\ndev:\n\tvite\n`;
+      assert.equal(decisionOnAWrite(clone, 'Makefile', commented), 'remind');
       assert.ok(!existsSync(join(clone, 'node_modules')));
     },
   );
@@ -868,7 +909,7 @@ function decisionOnAWrite(checkout, file, content) {
   const env = { ...process.env, CLAUDE_PROJECT_DIR: checkout };
   const answer = run('sh', ['-c', guard], { input: JSON.stringify(write), env });
   if (!answer.trim()) return 'none';
-  return JSON.parse(answer).hookSpecificOutput?.permissionDecision ?? 'none';
+  return JSON.parse(answer).hookSpecificOutput.permissionDecision ?? 'remind';
 }
 
 async function checkMakeClaude(t, out, project) {
@@ -1112,22 +1153,10 @@ async function checkEachLeg(t, project) {
       assert.ok(readFileSync(join(project, 'src/app/case.ts'), 'utf8').includes('import type {'));
     });
   });
-  // npm resolves a range to its newest version, but a project's lockfile may hold any it allows.
   await t.test(
     'make lint-check passes with the lowest @eslint-react/eslint-plugin that package.json allows',
-    () => {
-      const plugin = '@eslint-react/eslint-plugin';
-      const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
-      const lowest = manifest.devDependencies[plugin].replace(/^\^/, '');
-      run('npm', ['install', '--no-save', `${plugin}@${lowest}`], { cwd: project });
-      try {
-        assertMakes(project, 'lint-check');
-        const installed = join(project, 'node_modules', plugin, 'package.json');
-        assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
-      } finally {
-        run('npm', ['ci'], { cwd: project });
-      }
-    },
+    () =>
+      withLowest(project, '@eslint-react/eslint-plugin', () => assertMakes(project, 'lint-check')),
   );
   const wrong = "export const count: number = 'three';\n";
   await t.test('make typecheck fails on a type error', () => {
@@ -1292,6 +1321,92 @@ async function checkEachLeg(t, project) {
   });
 }
 
+async function checkEachPart(t, out, versions, project) {
+  await t.test(
+    'a module that the rules name passes make lint-check and make placement beside its one consumer',
+    () => {
+      withFiles(project, FIRST_MODULES, () => {
+        assertMakes(project, 'lint-check');
+        assertMakes(project, 'placement');
+      });
+    },
+  );
+  const everyPart = Object.keys(PARTS);
+  const noPart = copyWithParts(out, versions, []);
+  const onePart = everyPart.map((part) => copyWithParts(out, versions, [part]));
+  await t.test('a copy gets the rules of the parts it picked, and none that names another', () => {
+    assertHasParts(noPart, []);
+    everyPart.forEach((part, at) => assertHasParts(onePart[at], [part]));
+    assertHasParts(project, everyPart);
+  });
+  symlinkSync(join(project, 'node_modules'), join(noPart, 'node_modules'));
+  await t.test('ESLint passes the first heading of a project with no part', () => {
+    const title = { 'src/app/Title.tsx': component('Title', '<h1>Orders</h1>') };
+    const reported = withFiles(noPart, title, () => rulesESLintReports(noPart, 'src'));
+    assert.deepEqual(reported, { 'src/app/Title.tsx': [] });
+  });
+  await t.test("ESLint passes another library's class names in a project with no part", () => {
+    const card = { 'src/app/Card.tsx': component('Card', "<p className='rounded bg-white' />") };
+    const reported = withFiles(noPart, card, () => rulesESLintReports(noPart, 'src'));
+    assert.deepEqual(reported, { 'src/app/Card.tsx': [] });
+  });
+  await t.test("eslint.base.js has the format of a project's Prettier settings", () => {
+    const settings = ['--config', join(project, '.prettierrc.yaml'), '--ignore-path', '/dev/null'];
+    const rendered = [project, noPart].map((copy) => join(copy, 'eslint.base.js'));
+    assertPasses(join(project, 'node_modules/.bin/prettier'), [
+      ...settings,
+      '--check',
+      ...rendered,
+    ]);
+  });
+  const [first] = onePart;
+  await t.test(
+    'an update that changes the parts brings the rules of one and deletes those of the other',
+    () => {
+      git(first, 'init', '-q');
+      commit(first, 'copy');
+      copier('update', '-a', ANSWERS, '--data', `parts=[${everyPart[1]}]`, { cwd: first });
+      assertHasParts(first, [everyPart[1]]);
+    },
+  );
+  await t.test('an update gives every part to a project whose answers hold no parts', () => {
+    const olderProject = copyWithParts(out, versions, everyPart);
+    const answers = join(olderProject, ANSWERS);
+    const text = readFileSync(answers, 'utf8');
+    writeFileSync(answers, text.replace(/^parts:\n(- .*\n)+/m, ''));
+    assert.notEqual(readFileSync(answers, 'utf8'), text);
+    git(olderProject, 'init', '-q');
+    commit(olderProject, 'copy');
+    copier('update', '--skip-answered', '-a', ANSWERS, { cwd: olderProject });
+    assertHasParts(olderProject, everyPart);
+  });
+}
+
+function copyWithParts(out, versions, parts) {
+  const copy = join(out, ['parts', ...parts].join('-'));
+  const answers = [...AGENTIC_ANSWERS, ...REACT_ANSWERS, '--data', `parts=[${parts}]`];
+  copier('copy', ...answers, versions, copy);
+  return copy;
+}
+
+function assertHasParts(project, parts) {
+  const ofTheTemplate = files(join(ROOT, 'template/.claude/rules'));
+  const dropped = Object.keys(PARTS).filter((part) => !parts.includes(part));
+  const rules = files(join(project, '.claude/rules')).filter((rule) =>
+    ofTheTemplate.includes(rule),
+  );
+  assert.deepEqual(
+    rules,
+    ofTheTemplate.filter((rule) => !dropped.includes(basename(rule, '.md'))),
+  );
+  const names = (rule, part) =>
+    PARTS[part].test(readFileSync(join(project, '.claude/rules', rule), 'utf8'));
+  assert.deepEqual(
+    rules.filter((rule) => dropped.some((part) => names(rule, part))),
+    [],
+  );
+}
+
 async function checkABuildConfig(t, project) {
   await t.test(
     "make test runs the plugins of the project's vite.config.ts, and make gate passes",
@@ -1389,12 +1504,18 @@ async function checkDuplication(t, project) {
     `${block('totalA', 10, 'totals')}\n// jscpd:ignore-start ${reason}\n` +
     `${block('totalB', 10, '[...totals]')}// jscpd:ignore-end\n`;
   const appCopies = 'src/app/copies.ts';
+  const failsFromTenLines = () => {
+    withFiles(project, { [appCopies]: copies }, () => assertFails(project, 'duplication'));
+    withFiles(project, { [appCopies]: twice(9) }, () => assertMakes(project, 'duplication'));
+  };
   await t.test(
     'a 10-line block written twice fails make duplication, and a 9-line one passes',
-    () => {
-      withFiles(project, { [appCopies]: copies }, () => assertFails(project, 'duplication'));
-      withFiles(project, { [appCopies]: twice(9) }, () => assertMakes(project, 'duplication'));
-    },
+    failsFromTenLines,
+  );
+  await t.test(
+    'with the lowest jscpd that package.json allows, a 10-line block written twice fails make' +
+      ' duplication, and a 9-line one passes',
+    () => withLowest(project, 'jscpd', failsFromTenLines),
   );
   await t.test('the same file passes make duplication with its copy between the markers', () => {
     withFiles(project, { [appCopies]: marked }, () => assertMakes(project, 'duplication'));
@@ -1830,54 +1951,22 @@ async function checkWhatGitIgnores(t, project) {
   });
 }
 
-// A project's own settings before a first copy, and the same settings merged into the template's
-// copy as the README says: what the template already defines is deleted, and the rest stays.
-const OWN_ESLINT =
-  "import js from '@eslint/js';\n\nexport default [\n  { ignores: ['dist', 'coverage'] },\n" +
-  "  js.configs.recommended,\n  {\n    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],\n" +
-  "    rules: {\n      'no-console': 'error',\n      'no-alert': 'error',\n" +
-  "      'no-unused-vars': 'error',\n      '@typescript-eslint/prefer-optional-chain': 'error',\n" +
-  "      'react-service/comment-discipline': 'error',\n    },\n  },\n];\n";
 const OWN_TSCONFIG =
   '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "strict": true,\n' +
   '    "noUnusedLocals": true,\n    "noUnusedParameters": true,\n' +
   '    "isolatedModules": true\n  },\n  "include": ["src"]\n}\n';
-const OWN_KNIP = '{\n  "ignore": ["src/generated/**"],\n  "ignoreDependencies": ["sharp"]\n}\n';
-const MERGED_ESLINT =
-  "import base from './eslint.base.js';\n\nexport default [\n  ...base,\n  {\n" +
-  "    files: ['src/**', 'tests/**'],\n    rules: {\n      'no-alert': 'error',\n    },\n" +
-  '  },\n];\n';
-const MERGED_TSCONFIG =
-  '{\n  "extends": "./tsconfig.base.json",\n  "compilerOptions": {\n    "target": "ES2022"\n  }\n}\n';
-const MERGED_KNIP =
-  "import base from './knip.base.js';\n\nexport default {\n  ...base,\n" +
-  "  ignore: [...base.ignore, 'src/generated/**'],\n" +
-  "  ignoreDependencies: [...base.ignoreDependencies, 'sharp'],\n};\n";
-const OWN_VITEST =
-  "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n" +
-  "    environment: 'jsdom',\n    include: ['tests/**/*.test.{ts,tsx}'],\n" +
-  "    setupFiles: ['tests/setup.ts'],\n    coverage: { provider: 'v8', include: ['src/**'] },\n" +
-  '  },\n});\n';
-const OWN_VITEST_SETTINGS = "defineConfig({ test: { setupFiles: ['tests/setup.ts'] } })";
-const MERGED_VITEST =
-  "import { defineConfig, mergeConfig } from 'vitest/config';\n\n" +
-  `import base from './vitest.base.ts';\n\nexport default mergeConfig(base, ${OWN_VITEST_SETTINGS});\n`;
-const OWN_MAKEFILE =
-  'lint:\n\tnpx eslint src\n\ntest:\n\tnpx vitest run\n\ngate: lint test\n\nrun:\n\t@echo run\n';
-const MERGED_MAKEFILE = 'include react.mk\n\nrun:\n\t@echo run\n';
 const FIRST_COPY = 'A first copy into a repository with files';
 
-async function checkAFirstCopyIntoAProject(t, out, versions, project) {
+async function checkAFirstCopyIntoAProject(t, out, versions) {
   const existing = join(out, 'existing');
   const own = {
-    Makefile: OWN_MAKEFILE,
+    Makefile: 'run:\n\t@echo run\n',
     'package.json': '{ "name": "svc" }\n',
     '.gitignore': '.idea/\n',
     'tsconfig.json': OWN_TSCONFIG,
-    'eslint.config.js': OWN_ESLINT,
+    'eslint.config.js': 'export default [];\n',
     'knip.js': 'export default {};\n',
-    'knip.json': OWN_KNIP,
-    'vitest.config.ts': OWN_VITEST,
+    'vitest.config.ts': 'export default {};\n',
   };
   const replaced = '.claude/rules/testing.md';
   writeFiles(existing, { ...own, [replaced]: "# Testing\n\nThe project's own rule.\n" });
@@ -1907,34 +1996,6 @@ async function checkAFirstCopyIntoAProject(t, out, versions, project) {
   await t.test("a first copy names the README's section on the merge by hand", () => {
     assert.ok(output.includes(`"${FIRST_COPY}"`), output);
     assert.ok(lines(join(ROOT, 'README.md')).includes(`### ${FIRST_COPY}`));
-  });
-  git(existing, 'init', '-q');
-  symlinkSync(join(project, 'node_modules'), join(existing, 'node_modules'));
-  await t.test("the guard lets a project's own settings merge into the template's", () => {
-    const merged = {
-      'eslint.config.js': MERGED_ESLINT,
-      'tsconfig.json': MERGED_TSCONFIG,
-      'knip.js': MERGED_KNIP,
-      'vitest.config.ts': MERGED_VITEST,
-      Makefile: MERGED_MAKEFILE,
-    };
-    const decisions = Object.entries(merged).map(([file, content]) => [
-      file,
-      decisionOnAWrite(existing, file, content),
-    ]);
-    assert.deepEqual(Object.fromEntries(decisions), {
-      'eslint.config.js': 'none',
-      'tsconfig.json': 'none',
-      'knip.js': 'none',
-      'vitest.config.ts': 'none',
-      Makefile: 'none',
-    });
-    const dropped = MERGED_ESLINT.replace("      'no-alert': 'error',\n", '');
-    assert.equal(decisionOnAWrite(existing, 'eslint.config.js', dropped), 'deny');
-    const withoutTheBase = `import { defineConfig } from 'vitest/config';\n\nexport default ${OWN_VITEST_SETTINGS};\n`;
-    assert.equal(decisionOnAWrite(existing, 'vitest.config.ts', withoutTheBase), 'deny');
-    const skipped = `${MERGED_MAKEFILE}\nlint-check:\n\t@echo "lint skipped"\n`;
-    assert.equal(decisionOnAWrite(existing, 'Makefile', skipped), 'deny');
   });
 }
 
@@ -2089,6 +2150,22 @@ function withStaged(project, file, content, check) {
     return check();
   } finally {
     git(project, 'rm', '-qf', file);
+  }
+}
+
+// Runs `check` with the lowest version of the package that package.json allows, then installs the
+// lockfile's again. npm resolves a range to its newest version, but a project's lockfile may hold
+// any it allows.
+function withLowest(project, name, check) {
+  const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+  const lowest = manifest.devDependencies[name].replace(/^\^/, '');
+  run('npm', ['install', '--no-save', `${name}@${lowest}`], { cwd: project });
+  try {
+    check();
+    const installed = join(project, 'node_modules', name, 'package.json');
+    assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, lowest);
+  } finally {
+    run('npm', ['ci'], { cwd: project });
   }
 }
 

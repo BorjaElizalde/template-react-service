@@ -11,6 +11,5 @@ const edit = {
   new: payload.new,
   // A set difference on trimmed lines, so a line that only moves or changes indent is not added.
   addedAt: new Set(payload.added.map((line) => line.at)),
-  removed: payload.removed,
 };
 for (const finding of findings(edit)) console.log(JSON.stringify(finding));

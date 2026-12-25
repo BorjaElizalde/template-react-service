@@ -1,15 +1,13 @@
 ---
 paths:
-  - "src/shared/api/**"
-  - "src/app/api/**"
-  - "src/**/api/queries/**"
-  - "src/**/hooks/mutations/**"
+  - "src/**/*.{ts,tsx}"
 ---
 
 # Data layer (TanStack Query v5)
 
-Shared query options live in `src/shared/api/queries/`, a feature's query options in
-`src/features/{feature}/api/queries/`, and the cache tiers in `src/shared/api/cacheTiers.ts`.
+Server data goes through `queryOptions` factories, each with a cache tier from `cacheTiers.ts`.
+Shared query options live in `src/shared/api/queries/`, and a feature's in
+`src/features/{feature}/api/queries/`.
 
 ## Queries
 
