@@ -6,10 +6,6 @@ paths:
   - "**/.knip.json"
   - "**/.knip.jsonc"
   - "**/.jscpd.json"
-  - "**/Makefile"
-  - "**/*.mk"
-  - "**/.pre-commit-config.yaml"
-  - "**/pre-commit.base.yaml"
   - ".prettierignore"
   - ".gitleaksignore"
   - ".gitleaks.toml"
@@ -65,6 +61,6 @@ paths:
   gitleaks's own rules. The docs to read first are gitleaks's. Skip only a value that is not a
   secret: revoke a real secret and take it out of the code
 - gitleaks reads `gitleaks:allow` only on the finding's own line, so its reason goes after it
-  there, or on the comment lines above when that line would pass 100 columns. gitleaks reads a
-  whole `.gitleaksignore` line as the fingerprint, so a fingerprint's reason goes on the comment
-  lines above it
+  there, or on the comment lines above when that line would pass 100 columns
+- gitleaks reads a whole line of `.gitleaksignore` as the fingerprint, and Prettier a whole line of
+  `.prettierignore` as the path, so the reason for either goes on the comment lines above it

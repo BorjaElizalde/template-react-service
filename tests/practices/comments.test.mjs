@@ -58,6 +58,8 @@ cases(
       '# eslint never reads this file.\nname: web\n',
     ],
     ['in .prettierignore, above a reasoned path', '.prettierignore', '# The generated client.\n'],
+    ['in .gitleaksignore', '.gitleaksignore', '# The public demo key.\n'],
+    ['in .gitleaks.toml', '.gitleaks.toml', '# The test keys.\n[extend]\n'],
   ],
   (rel, content) => answers(editCall(rel, '', content), REMIND),
 );
@@ -91,6 +93,8 @@ cases(
     ['a reference directive', MODULE, '/// <reference types="vite/client" />\nstart();'],
     ['a pure annotation', MODULE, 'const app = /* @__PURE__ */ create();'],
     ['a vite-ignore hint', MODULE, 'const page = import(/* @vite-ignore */ name);'],
+    ['a gitleaks marker', MODULE, "const token = 'abc123'; // gitleaks:allow"],
+    ['a gitleaks marker in YAML', 'config/app.yaml', 'api_key: abc123 # gitleaks:allow\n'],
     ['a Vitest environment', TEST_FILE, '// @vitest-environment node\nstart();'],
     ['a // inside a string', MODULE, "const url = 'https://x.test/a'; const b = '// no';"],
     ['a // inside a template string', MODULE, 'const text = `\n// Steps\n`;'],
