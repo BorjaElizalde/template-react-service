@@ -6,7 +6,13 @@ export default {
   // to add to.
   ignore: ['.claude/**', 'eslint.base.js'],
   // make runs the two scripts, and knip reads no Makefile. Every project gets vitest.base.ts, which
-  // a vitest.config.ts the project wrote itself may not import.
-  entry: ['scripts/placement-audit.mjs', 'scripts/held-files.mjs', 'vitest.base.ts'],
+  // a vitest.config.ts the project wrote itself may not import. An older knip reports
+  // types.base.d.ts as unused when only a referenced tsconfig names it.
+  entry: [
+    'scripts/placement-audit.mjs',
+    'scripts/held-files.mjs',
+    'vitest.base.ts',
+    'types.base.d.ts',
+  ],
   ignoreDependencies: ['jscpd', 'prettier'],
 };

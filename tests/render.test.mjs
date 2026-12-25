@@ -203,6 +203,12 @@ const LINT_VIOLATIONS = {
     '@typescript-eslint/no-unsafe-member-access',
     'export const senderOf = (event: MessageEvent): unknown => event.data.sender;\n',
   ],
+  'src/app/failure.ts': [
+    '@typescript-eslint/use-unknown-in-catch-callback-variable',
+    'type Failure = { code: string };\n\n' +
+      'export const codeOf = (loading: Promise<string>): Promise<string> =>\n' +
+      '  loading.catch((failure: Failure) => failure.code);\n',
+  ],
   'src/app/tagged.ts': [
     'react-service/comment-discipline',
     '/**\n * Doubles.\n * @param value the value\n */\n' +
@@ -1357,6 +1363,13 @@ async function checkEachLeg(t, project) {
   await t.test('make dead-code fails on a file nothing uses', () => {
     withFiles(project, { 'src/app/case.ts': FORMATTED }, () => assertFails(project, 'dead-code'));
   });
+  await t.test(
+    'make dead-code passes a tsconfig.json of references with the lowest knip that package.json allows',
+    () =>
+      withLowest(project, 'knip', () =>
+        withTsconfig(project, SPLIT_TSCONFIG, () => assertMakes(project, 'dead-code')),
+      ),
+  );
   await t.test(
     'make placement fails on a src/shared file that fewer than two consumers reach',
     () => {

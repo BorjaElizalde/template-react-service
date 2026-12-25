@@ -31,5 +31,5 @@ paths:
 - `tests/` mirrors the structure of `src/` and stays outside it
 - Import `describe`, `it` and `expect` from `vitest`: tsc knows no test globals
 - Give a matcher the type `unknown` before it goes in an expected object, as in
-  `const anyNumber: unknown = expect.any(Number)`: Vitest types it as `any`, which lint reports in
-  an object
+  `const anyNumber: unknown = expect.any(Number)`. Vitest types it as `any`, and lint reports an
+  `any` in an object

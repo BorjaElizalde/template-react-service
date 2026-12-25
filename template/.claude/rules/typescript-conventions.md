@@ -55,9 +55,9 @@ paths:
 
 ## Environment variables
 
-- Declare each `VITE_` variable the app reads in `ImportMetaEnv`, in `src/vite-env.d.ts`, as
-  optional: `readonly VITE_API_URL?: string`. Vite types an undeclared one as `any`, which lint
-  reports, and a build without the variable reads `undefined`
+- Declare each `VITE_` variable the app reads in `ImportMetaEnv`, in `src/vite-env.d.ts`. Vite
+  types an undeclared one as `any`, and lint reports it. Declare it as optional, as in
+  `readonly VITE_API_URL?: string`: a build without the variable reads `undefined`
 
 ## Complexity and extraction
 
