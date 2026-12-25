@@ -406,6 +406,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkAProjectWithoutTests(t, out, project);
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
+  await checkAnUpdateThatBringsTheParts(t, out, versions);
   await checkAnUpdateThatBringsTheVitestBase(t, out, versions);
   await checkAnUpdateOfTheVitestBase(t, out, versions, project);
   await checkAnUpdateThatReadsTheBuildConfig(t, out, versions, project);
@@ -1369,17 +1370,6 @@ async function checkEachPart(t, out, versions, project) {
       assertHasParts(first, [everyPart[1]]);
     },
   );
-  await t.test('an update gives every part to a project whose answers hold no parts', () => {
-    const olderProject = copyWithParts(out, versions, everyPart);
-    const answers = join(olderProject, ANSWERS);
-    const text = readFileSync(answers, 'utf8');
-    writeFileSync(answers, text.replace(/^parts:\n(- .*\n)+/m, ''));
-    assert.notEqual(readFileSync(answers, 'utf8'), text);
-    git(olderProject, 'init', '-q');
-    commit(olderProject, 'copy');
-    copier('update', '--skip-answered', '-a', ANSWERS, { cwd: olderProject });
-    assertHasParts(olderProject, everyPart);
-  });
 }
 
 function copyWithParts(out, versions, parts) {
@@ -1781,6 +1771,44 @@ async function checkAnUpdateOfTheTemplateHooks(t, out, versions) {
   );
 }
 
+// v1.1 asks for no parts, and gives every project each part's rule with an older text, as an older
+// release does. v1.2 brings back this tree's files.
+async function checkAnUpdateThatBringsTheParts(t, out, versions) {
+  const releases = join(out, 'releases-before-the-parts');
+  git(out, 'clone', '--quiet', `file://${versions}`, releases);
+  git(releases, 'checkout', '-q', '--detach', 'v1');
+  const settings = join(releases, 'copier.yaml');
+  const withoutParts = readFileSync(settings, 'utf8').replace(/^(_exclude|parts):\n( .*\n)+/gm, '');
+  assert.doesNotMatch(withoutParts, /^[^#\n]*\bparts\b/m);
+  writeFileSync(settings, withoutParts);
+  const everyPart = Object.keys(PARTS);
+  for (const part of everyPart) {
+    appendFileSync(join(releases, 'template/.claude/rules', `${part}.md`), '- An older rule\n');
+  }
+  commit(releases, 'v1.1');
+  git(releases, 'tag', 'v1.1');
+  git(releases, 'checkout', '-q', 'v1', '--', 'copier.yaml', 'template');
+  commit(releases, 'v1.2');
+  git(releases, 'tag', 'v1.2');
+  const service = join(out, 'service-before-the-parts');
+  copier('copy', '--vcs-ref', 'v1.1', ...AGENTIC_ANSWERS, ...REACT_ANSWERS, releases, service);
+  git(service, 'init', '-q');
+  const smallService = join(out, 'small-service-before-the-parts');
+  cpSync(service, smallService, { recursive: true });
+  await t.test('an update that brings the parts question gives a project every part', () => {
+    updateWithoutConflict(service, 'v1.2');
+    assertHasParts(service, everyPart);
+  });
+  await t.test(
+    'an update that brings the parts question deletes the rules of the parts the project leaves out',
+    () => {
+      const [first] = everyPart;
+      updateWithoutConflict(smallService, 'v1.2', '--data', `parts=[${first}]`);
+      assertHasParts(smallService, [first]);
+    },
+  );
+}
+
 // v1.1 seeds the Vitest settings as one whole vitest.config.ts, with no vitest.base.ts, as an older
 // release does. v1.2 brings back this tree's files.
 async function checkAnUpdateThatBringsTheVitestBase(t, out, versions) {
@@ -1878,9 +1906,9 @@ function testsPassWith(service, project) {
 }
 
 // Copier updates only a clean tree.
-function updateWithoutConflict(service, release) {
+function updateWithoutConflict(service, release, ...answers) {
   commit(service, `before ${release}`);
-  copier('update', '-a', ANSWERS, '--vcs-ref', release, { cwd: service });
+  copier('update', '-a', ANSWERS, '--vcs-ref', release, ...answers, { cwd: service });
   const conflicted = textFiles(service).filter(([, text]) => /^<<<<<<< /m.test(text));
   assert.deepEqual(
     conflicted.map(([file]) => file),
