@@ -379,7 +379,8 @@ for (const role of ['AUTHOR', 'COMMITTER']) {
   process.env[`GIT_${role}_EMAIL`] = 't@t';
 }
 
-// Needs uv, git and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in the environment.
+// Needs uv, git 2.54 or later and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in
+// the environment.
 test('render', { timeout: 45 * 60_000 }, async (t) => {
   const out = realpathSync(mkdtempSync(join(tmpdir(), 'react-service-')));
   t.after(() => rmSync(out, { recursive: true, force: true }));

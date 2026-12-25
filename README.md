@@ -128,7 +128,7 @@ Then merge by hand, in three parts. `make claude` and `make gate` run once the `
   install of an old branch that still has the tool sets it again, for every worktree of the clone.
   With git 2.54 or later, a commit then still runs the `pre-commit` hooks, but none of another
   stage, such as `commit-msg`. With an older git it runs no hook, and nothing says so. Ubuntu 26.04
-  ships an older one: install git from
+  and earlier ship an older one: install git from
   [git's archive for Ubuntu](https://launchpad.net/~git-core/+archive/ubuntu/ppa) there.
 - **The duplicates**: delete each file, target, npm script, setting and rule of the project's that
   does what one of the template's does, once what the project still needs from it is in the

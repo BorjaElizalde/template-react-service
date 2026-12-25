@@ -20,8 +20,10 @@ INSTALLED := node_modules/.package-lock.json
 # set, as husky sets it.
 # The npm install of an old branch that still has husky sets it for the whole clone, and git then
 # skips the hook that pre-commit installed. Git 2.54 or later also runs a hook that its config
-# names, whatever core.hooksPath says. This one runs only while core.hooksPath is set, and only on
-# a branch that has the template. Its lines come first, since the install then stops the target.
+# names, whatever core.hooksPath says. While it is not set, the installed hook runs, and a second
+# run would repeat every check. A branch without the template has no pre-commit config, so
+# pre-commit would fail each commit there. The config's lines come first, since the install stops
+# the target while core.hooksPath is set.
 HOOK_WHILE_HOOKS_PATH_IS_SET := if git config core.hooksPath >/dev/null && \
   [ -f pre-commit.base.yaml ]; then uvx --quiet pre-commit run; fi
 commit-hooks:
