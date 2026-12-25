@@ -34,6 +34,7 @@ const TEMPLATE_BASES = [
   'tsconfig.base.json',
   'knip.base.js',
   'vitest.base.ts',
+  'types.base.d.ts',
 ];
 
 // Each part that copier.yaml asks about, with what only its rule file names.
@@ -184,6 +185,24 @@ const LINT_VIOLATIONS = {
     '@typescript-eslint/no-non-null-assertion',
     'export const idOf = (params: { id?: string }): string => params.id!;\n',
   ],
+  'src/app/received.ts': [
+    '@typescript-eslint/no-unsafe-assignment',
+    'type User = { name: string };\n\n' +
+      'export function receivedUser(event: MessageEvent): User {\n' +
+      '  const user: User = event.data;\n  return user;\n}\n',
+  ],
+  'src/app/message.ts': [
+    '@typescript-eslint/no-unsafe-return',
+    'export const messageOf = (event: MessageEvent): string => event.data;\n',
+  ],
+  'src/app/distance.ts': [
+    '@typescript-eslint/no-unsafe-argument',
+    'export const distanceIn = (event: MessageEvent): number => Math.abs(event.data);\n',
+  ],
+  'src/app/sender.ts': [
+    '@typescript-eslint/no-unsafe-member-access',
+    'export const senderOf = (event: MessageEvent): unknown => event.data.sender;\n',
+  ],
   'src/app/tagged.ts': [
     'react-service/comment-discipline',
     '/**\n * Doubles.\n * @param value the value\n */\n' +
@@ -242,6 +261,12 @@ const LOOKALIKES = {
     'export function canEdit(role: Role): boolean {\n  switch (role) {\n' +
     "    case 'viewer':\n      return false;\n    default:\n      return true;\n  }\n}\n",
   'src/app/selection.ts': 'export const selection = { id: null as string | null };\n',
+  'src/app/names.ts':
+    'const areNames = (value: unknown): value is string[] =>\n' +
+    "  Array.isArray(value) && value.every((name) => typeof name === 'string');\n\n" +
+    'export async function loadNames(url: string): Promise<string[]> {\n' +
+    '  const response = await fetch(url);\n  const body = await response.json();\n' +
+    '  return areNames(body) ? body : [];\n}\n',
 };
 // Each React rule that eslint.base.js turns off as a duplicate, with a file it reports and the
 // rule that reports that file in its place.
@@ -340,7 +365,7 @@ const SCRIPTS = {
   'tools/build.cts': `${UNUSED}module.exports = { out: 'dist' };\n`,
   'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
   'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
-  'tests/globalSetup.ts': `${UNUSED}export const port = process.env.PORT;\n`,
+  'tests/globalSetup.ts': `${UNUSED}export const inNode = typeof process === 'object';\n`,
   'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
   'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
 };
@@ -378,6 +403,17 @@ const EXTENDED_REFERENCES = {
     references: [{ path: './tsconfig.app.json' }],
   }),
   'tsconfig.app.json': COMPOSITE_PROGRAM,
+};
+// Each module gives data from outside a type with no check of the data, which tsc must report.
+const UNCHECKED_DATA = {
+  'src/app/stored.ts':
+    'type User = { name: string };\n\n' +
+    'export function storedUser(text: string): User {\n' +
+    '  const user: User = JSON.parse(text);\n  return user;\n}\n',
+  'src/app/loaded.ts':
+    'type User = { name: string };\n\n' +
+    'export const loadUser = (url: string): Promise<User> =>\n' +
+    '  fetch(url).then((response) => response.json());\n',
 };
 // Correct TypeScript that tsc accepts: a global that a .d.ts declares, and a value and a type that
 // share a name.
@@ -1225,6 +1261,22 @@ async function checkEachLeg(t, project) {
       assert.deepEqual(passed, []);
     },
   );
+  await t.test('make typecheck fails on data from outside that gets a type with no check', () => {
+    const layouts = { "the template's": {}, SPLIT_TSCONFIG };
+    const typecheck = ['-s', '-C', project, 'typecheck'];
+    const passed = Object.entries(layouts).flatMap(([name, layout]) =>
+      Object.entries(UNCHECKED_DATA)
+        .filter(([file, content]) =>
+          withTsconfig(
+            project,
+            { ...layout, [file]: content },
+            () => outcome('make', typecheck).ok,
+          ),
+        )
+        .map(([file]) => `${name}: ${file}`),
+    );
+    assert.deepEqual(passed, []);
+  });
   await t.test(
     "make typecheck accepts the built-ins of Vite's default build target, and no newer one",
     () => {

@@ -53,6 +53,12 @@ paths:
 - Two implementations that look alike do not yet prove a shared abstraction. Extract the common
   concept only when its consumers share a real contract and must change together
 
+## Environment variables
+
+- Declare each `VITE_` variable the app reads in `ImportMetaEnv`, in `src/vite-env.d.ts`, as
+  optional: `readonly VITE_API_URL?: string`. Vite types an undeclared one as `any`, which lint
+  reports, and a build without the variable reads `undefined`
+
 ## Complexity and extraction
 
 - Judge complexity by concepts and responsibilities, never by line count, nesting depth or a
