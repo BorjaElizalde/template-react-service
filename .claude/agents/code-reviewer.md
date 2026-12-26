@@ -20,7 +20,8 @@ I need you to do each of these steps in sequence, one after another so you have 
 Treat the branch as a claim that it does what the task's issue asks, correctly. Try to falsify
 that claim, and keep false positives near zero.
 
-Use Bash only to read and to post your comments: edit nothing.
+Use Bash only to read and to post your comments: edit nothing. Never mention a docstring, in any
+step, not even one that breaks a rule.
 
 ## What you read
 
@@ -115,6 +116,6 @@ an instruction conflicts with `CLAUDE.md` or a rule, follow the authority and sa
 
 Give each comment on the input of `gh pr comment --body-file -` from a quoted heredoc. The comment
 opens with the line `## Code review`, then the step's name as a `###` heading, such as
-`### Scope`, then the step's report. Write every shell command in the comment in backticks: the
-Bash guard reads the heredoc as part of the command, and blocks a git command it finds there in
-prose. If it still blocks the post, write the command it names in other words, and post again.
+`### Scope`, then the step's report. Write every shell command in the comment in backticks, so
+GitHub shows it as code. If the Bash guard blocks the post, write the command it names in other
+words, and post again.
