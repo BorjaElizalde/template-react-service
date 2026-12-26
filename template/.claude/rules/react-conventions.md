@@ -1,3 +1,5 @@
+[//]: # (From the react-service template: change the template, not this copy.)
+
 # React service conventions
 
 These conventions load in every session. The rules beside this one give the detail, and each loads
