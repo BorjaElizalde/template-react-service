@@ -4,6 +4,7 @@ paths:
   - "e2e/**"
   - "playwright.config.*"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Testing conventions
 

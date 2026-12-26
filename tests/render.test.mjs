@@ -383,6 +383,8 @@ const DASHED = '-dash.ts';
 
 const REASON =
   'The value is a made-up fixture. Tried reading it from the environment, but the scan must find it.';
+// Each secret is made at run time, so this file holds none for a scanner to find.
+const TOKEN = `ghp_${randomBytes(18).toString('hex')}`;
 const OWN_HOOK =
   '  - repo: local\n    hooks:\n      - id: no-forbidden-word\n        name: no forbidden word\n' +
   '        entry: forbidden\n        language: pygrep\n        types: [ts]\n';
@@ -960,32 +962,75 @@ async function checkMakeClaude(t, out, project) {
   // The hook runs the Python of the uvx environment that installed it, in the cache uv was given.
   // uv cache clean empties that cache, so this test gives uv a cache of its own.
   await t.test(
-    "make claude installs the commit hooks again once uv's cache has lost pre-commit",
+    "make claude installs the commit hooks again once uv's cache has lost pre-commit, and a commit runs them once",
     () => {
       const ownCache = { ...env, UV_CACHE_DIR: join(out, 'uv-cache') };
       assertInstallsHooks(hook, project, ownCache);
       run('uv', ['cache', 'clean', '--quiet'], { env: ownCache });
       assertPasses('make', ['-s', '-C', project, 'claude'], { env: ownCache });
-      assertPasses('git', ['-C', project, 'hook', 'run', 'pre-commit'], { env: ownCache });
+      const commitHooks = ['-C', project, 'hook', 'run', 'pre-commit'];
+      const { ok, output } = outcome('git', commitHooks, { env: ownCache });
+      assert.ok(ok, output);
+      assert.equal(output.match(/^template hooks/gm)?.length, 1, output);
     },
   );
   // husky points core.hooksPath at a folder of its own, where git then looks for every hook.
   await t.test(
     "while core.hooksPath is set, make claude fails with pre-commit's refusal and starts no session",
     () => {
-      withFiles(project, { '.husky/_/pre-commit': '#!/bin/sh\n' }, () => {
-        git(project, 'config', 'core.hooksPath', '.husky/_');
-        try {
-          const { ok, output } = outcome('make', ['-s', '-C', project, 'claude'], { env });
-          assert.ok(!ok, output);
-          assert.ok(output.includes('core.hooksPath'), output);
-          assert.ok(!output.includes(started), output);
-        } finally {
-          git(project, 'config', '--unset', 'core.hooksPath');
-        }
+      withHuskysHooksPath(project, () => {
+        const { ok, output } = outcome('make', ['-s', '-C', project, 'claude'], { env });
+        assert.ok(!ok, output);
+        assert.ok(output.includes('core.hooksPath'), output);
+        assert.ok(!output.includes(started), output);
       });
     },
   );
+  await t.test(
+    'while core.hooksPath is set, a commit in a worktree with no .husky/ still runs gitleaks',
+    () => {
+      withHuskysHooksPath(project, () => {
+        withWorktree(project, join(out, 'worktree'), (checkout) => {
+          const clean = commitOf(checkout, 'notes.txt', 'x\n');
+          assert.ok(clean.ok, clean.output);
+          const leaked = commitOf(checkout, 'leaked.txt', `${TOKEN}\n`);
+          assert.ok(!leaked.ok, `the commit of a secret passed\n${leaked.output}`);
+          assert.match(leaked.output, /hook id: gitleaks/);
+        });
+      });
+    },
+  );
+  await t.test(
+    "while core.hooksPath is set, a commit on a branch without the template runs none of the template's hooks",
+    () => {
+      withHuskysHooksPath(project, () => {
+        withWorktree(project, join(out, 'worktree'), (checkout) => {
+          git(checkout, 'rm', '-q', '.pre-commit-config.yaml', 'pre-commit.base.yaml');
+          const { ok, output } = commitOf(checkout, 'notes.txt', 'x\n');
+          assert.ok(ok, output);
+        });
+      });
+    },
+  );
+}
+
+// husky sets core.hooksPath in the clone's shared config, and writes its hooks only in the checkout
+// whose install ran it.
+function withHuskysHooksPath(project, check) {
+  withFiles(project, { '.husky/_/pre-commit': '#!/bin/sh\n' }, () => {
+    git(project, 'config', 'core.hooksPath', '.husky/_');
+    try {
+      check();
+    } finally {
+      git(project, 'config', '--unset', 'core.hooksPath');
+    }
+  });
+}
+
+function commitOf(checkout, file, content) {
+  writeFiles(checkout, { [file]: content });
+  git(checkout, 'add', file);
+  return outcome('git', ['-C', checkout, 'commit', '-m', file]);
 }
 
 function assertInstallsHooks(hook, checkout, env) {
@@ -1703,9 +1748,7 @@ async function checkTheCommitHooks(t, project) {
       },
     );
   });
-  // The secrets are made at run time, so this file holds none for a scanner to find.
-  const token = `ghp_${randomBytes(18).toString('hex')}`;
-  const leaked = `export const TOKEN = '${token}';\n`;
+  const leaked = `export const TOKEN = '${TOKEN}';\n`;
   const key = randomBytes(900)
     .toString('base64')
     .replace(/(.{64})/g, '$1\n');
@@ -1723,7 +1766,7 @@ async function checkTheCommitHooks(t, project) {
   await t.test(
     "pre-commit's gitleaks skips a secret given a reason on its line or in .gitleaksignore",
     () => {
-      const allowed = `export const TOKEN = '${token}'; // gitleaks:allow ${REASON}\n`;
+      const allowed = `export const TOKEN = '${TOKEN}'; // gitleaks:allow ${REASON}\n`;
       assert.ok(preCommitWith(project, 'src/app/fixture.ts', allowed, ...gitleaks));
       const fingerprint = `# ${REASON}\nsrc/app/fixture.ts:github-pat:1\n`;
       withFiles(project, { '.gitleaksignore': fingerprint }, () => {
