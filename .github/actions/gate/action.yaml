@@ -1,7 +1,20 @@
+# From the react-service template: change the template, not this copy.
 name: Gate
-description: Install uv, which the tests need to render projects, then run the Gate action that every project gets.
+description: Install the Node version package.json names, then run a make target, which installs the dependencies.
+inputs:
+  target:
+    description: The make target to run.
+    default: gate
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-    - uses: ./template/.github/actions/gate
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+      with:
+        node-version-file: package.json
+        cache: npm
+    # The job's token, in the one variable a project reads it from: its .npmrc as ${NODE_AUTH_TOKEN}
+    # for a package from GitHub Packages, and its tests, as to pull a private image.
+    - run: make ${{ inputs.target }}
+      shell: bash
+      env:
+        NODE_AUTH_TOKEN: ${{ github.token }}
