@@ -89,6 +89,21 @@ const BUILT = {
     "it('runs double as the build ships it', () => {\n" +
     "  expect(String(double)).toContain('value + value');\n});\n",
 };
+// A project with an end-to-end spec, whose Playwright config starts the app as testing.md says.
+const WITH_A_SPEC = {
+  'playwright.config.ts':
+    "import { defineConfig } from '@playwright/test';\n\nexport default defineConfig({\n" +
+    "  testDir: 'e2e',\n  webServer: {\n    command: 'node_modules/.bin/vite',\n" +
+    '    wait: { stdout: /localhost:(?<app_port>\\d+)/ },\n  },\n' +
+    '  use: { baseURL: `http://localhost:${process.env.APP_PORT}` },\n});\n',
+  'vite.config.ts':
+    "import react from '@vitejs/plugin-react';\nimport { defineConfig } from 'vite';\n\n" +
+    'export default defineConfig({ plugins: [react()], resolve: { tsconfigPaths: true } });\n',
+  'e2e/home.spec.ts':
+    "import { expect, test } from '@playwright/test';\n\n" +
+    "test('shows the doubled number', async ({ page }) => {\n  await page.goto('/');\n" +
+    "  await expect(page.getByText('42')).toBeVisible();\n});\n",
+};
 const component = (name, markup) => `export function ${name}() {\n  return ${markup};\n}\n`;
 // Each file breaks one rule of eslint.base.js, which ESLint must report under this id.
 const LINT_VIOLATIONS = {
@@ -379,8 +394,7 @@ for (const role of ['AUTHOR', 'COMMITTER']) {
   process.env[`GIT_${role}_EMAIL`] = 't@t';
 }
 
-// Needs uv, git 2.54 or later and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in
-// the environment.
+// Needs what the Makefile's comment on gate names, and the AGENTIC_SRC and AGENTIC_REF it exports.
 test('render', { timeout: 45 * 60_000 }, async (t) => {
   const out = realpathSync(mkdtempSync(join(tmpdir(), 'react-service-')));
   t.after(() => rmSync(out, { recursive: true, force: true }));
@@ -407,6 +421,7 @@ test('render', { timeout: 45 * 60_000 }, async (t) => {
   await checkDuplication(t, project);
   await checkFileNames(t, project);
   await checkAProjectWithoutTests(t, out, project);
+  await checkAProjectWithASpec(t, out, project);
   await checkTheCommitHooks(t, project);
   await checkAnUpdateOfTheTemplateHooks(t, out, versions);
   await checkAnUpdateThatBringsTheParts(t, out, versions);
@@ -1678,6 +1693,54 @@ async function checkAProjectWithoutTests(t, out, project) {
   renameSync(join(out, 'tests'), tests);
 }
 
+async function checkAProjectWithASpec(t, out, project) {
+  const withASpec = join(out, 'with-a-spec');
+  cpSync(project, withASpec, { recursive: true, verbatimSymlinks: true });
+  run('npm', ['install', '--save-dev', '@playwright/test', '@types/node'], { cwd: withASpec });
+  writeFiles(withASpec, WITH_A_SPEC);
+  commit(withASpec, 'spec');
+  const withSpec = (change, check) => withChanged(withASpec, 'e2e/home.spec.ts', change, check);
+  const gateOfAFailingSpec = (githubActions) =>
+    withSpec(
+      (text) => text.replace('42', '43'),
+      () => {
+        const env = { ...process.env, GITHUB_ACTIONS: githubActions };
+        const { ok, output } = outcome('make', ['-s', '-C', withASpec, 'gate'], { env });
+        return { ok, output: stripVTControlCharacters(output) };
+      },
+    );
+  await t.test('in GitHub Actions, make gate leaves the end-to-end specs out and says so', () => {
+    const { ok, output } = gateOfAFailingSpec('true');
+    assert.ok(ok, output);
+    assert.match(output, /^::notice::The end-to-end specs did not run: make e2e runs them\.$/m);
+  });
+  // Each CI run downloads the browsers again, so CI runs these tests once for each release. Tried
+  // PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD, but playwright install downloads them all the same.
+  const skip =
+    process.env.GITHUB_ACTIONS &&
+    process.env.GITHUB_BASE_REF !== 'staging' &&
+    'in GitHub Actions, only the PR into staging opens a browser';
+  await t.test(
+    'make e2e passes a spec that opens the app, and leaves no file that git shows',
+    { skip },
+    () => {
+      assertMakes(withASpec, 'e2e');
+      assert.equal(git(withASpec, 'status', '--porcelain'), '');
+    },
+  );
+  await t.test('make gate fails on an end-to-end spec that fails, and names it', { skip }, () => {
+    const { ok, output } = gateOfAFailingSpec('');
+    assert.ok(!ok, `make gate passed\n${output}`);
+    assert.match(output, /1 failed\s+e2e\/home\.spec\.ts/);
+  });
+  await t.test('make e2e fails on a focused spec', { skip }, () => {
+    withSpec(
+      (text) => text.replace('test(', 'test.only('),
+      () => assertFails(withASpec, 'e2e'),
+    );
+  });
+}
+
 async function checkTheCommitHooks(t, project) {
   // The shared pre-commit hooks run the project's own tools, so they read the same base settings.
   git(project, 'add', '-A');
@@ -1970,6 +2033,8 @@ async function checkWhatGitIgnores(t, project) {
       'node_modules/react/index.js',
       'coverage/index.html',
       'dist/index.html',
+      'test-results/.last-run.json',
+      'playwright-report/index.html',
     ];
     assert.deepEqual(
       ignored.filter((path) => !ignores(path)),

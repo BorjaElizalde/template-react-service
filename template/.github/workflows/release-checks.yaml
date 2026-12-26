@@ -1,0 +1,25 @@
+# From the react-service template: change the template, not this copy.
+# Runs the end-to-end specs once for each release, on the PR from develop into staging. /release
+# waits for this check and stops when it fails.
+name: Release checks
+
+on:
+  pull_request:
+    branches: [staging]
+
+# The PR's head is develop, so each merge into develop while it is open starts a new run.
+concurrency:
+  group: release-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # No job here has needs: GitHub registers such a job late, and /release could merge before it.
+  end-to-end-specs:
+    name: End-to-end specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/gate
+        with:
+          target: e2e

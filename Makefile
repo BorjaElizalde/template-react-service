@@ -17,7 +17,8 @@ $(INSTALLED): package.json package-lock.json
 
 .PHONY: gate release-tag
 # Needs uv, git 2.54 or later and jq beside Node: the render test copies a release into a project
-# and runs its gate.
+# and runs its gate. That gate opens a browser, so on Linux it also needs what
+# npx playwright install-deps installs.
 gate: $(INSTALLED) ## Test this template.
 	@node --test "tests/**/*.test.mjs"
 
