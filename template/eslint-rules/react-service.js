@@ -205,12 +205,6 @@ const reactService = {
         };
       },
     },
-    // Comment discipline (mechanical half): TypeScript signatures already carry parameter names
-    // and types, so @param/@returns tags only restate them — a second artifact that drifts.
-    // Anything real a tag says (units, edge cases) belongs in the description prose. The
-    // judgment half (no narration, comments only for what code can't say) lives in the comment
-    // rules in .claude/rules/ and in review — no static rule can tell a restating comment from a
-    // load-bearing one.
     'comment-discipline': {
       meta: {
         type: 'suggestion',
@@ -221,7 +215,7 @@ const reactService = {
         schema: [],
         messages: {
           jsdocTag:
-            "'@{{tag}}' restates the TypeScript signature. Delete the tag; if it carries something the signature can't (units, edge cases), fold that into the description prose.",
+            "'@{{tag}}' restates the TypeScript signature. Remove the whole doc comment, and say what the signature can't, such as a unit or an edge case, with a name, a type or a test.",
         },
       },
       create(context) {
