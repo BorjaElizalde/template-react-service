@@ -1700,24 +1700,40 @@ async function checkAProjectWithASpec(t, out, project) {
   writeFiles(withASpec, WITH_A_SPEC);
   commit(withASpec, 'spec');
   const withSpec = (change, check) => withChanged(withASpec, 'e2e/home.spec.ts', change, check);
-  await t.test('make gate fails on an end-to-end spec that fails, and names it', () => {
+  const gateOfAFailingSpec = (githubActions) =>
     withSpec(
       (text) => text.replace('42', '43'),
       () => {
-        const { ok, output } = outcome('make', ['-s', '-C', withASpec, 'gate']);
-        assert.ok(!ok, `make gate passed\n${output}`);
-        assert.match(stripVTControlCharacters(output), /1 failed\s+e2e\/home\.spec\.ts/);
+        const env = { ...process.env, GITHUB_ACTIONS: githubActions };
+        const { ok, output } = outcome('make', ['-s', '-C', withASpec, 'gate'], { env });
+        return { ok, output: stripVTControlCharacters(output) };
       },
     );
+  await t.test('in GitHub Actions, make gate leaves the end-to-end specs out and says so', () => {
+    const { ok, output } = gateOfAFailingSpec('true');
+    assert.ok(ok, output);
+    assert.match(output, /^::notice::The end-to-end specs did not run: make e2e runs them\.$/m);
   });
+  // Each CI run downloads the browsers again, so CI runs these tests once for each release. Tried
+  // PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD, but playwright install downloads them all the same.
+  const skip =
+    process.env.GITHUB_ACTIONS &&
+    process.env.GITHUB_BASE_REF !== 'staging' &&
+    'in GitHub Actions, only the PR into staging opens a browser';
   await t.test(
-    'make gate passes a spec that opens the app, and leaves no file that git shows',
+    'make e2e passes a spec that opens the app, and leaves no file that git shows',
+    { skip },
     () => {
-      assertMakes(withASpec, 'gate');
+      assertMakes(withASpec, 'e2e');
       assert.equal(git(withASpec, 'status', '--porcelain'), '');
     },
   );
-  await t.test('make e2e fails on a focused spec', () => {
+  await t.test('make gate fails on an end-to-end spec that fails, and names it', { skip }, () => {
+    const { ok, output } = gateOfAFailingSpec('');
+    assert.ok(!ok, `make gate passed\n${output}`);
+    assert.match(output, /1 failed\s+e2e\/home\.spec\.ts/);
+  });
+  await t.test('make e2e fails on a focused spec', { skip }, () => {
     withSpec(
       (text) => text.replace('test(', 'test.only('),
       () => assertFails(withASpec, 'e2e'),

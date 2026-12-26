@@ -126,5 +126,9 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "that only another one brings; else remove or replace the package that brings it. On a" \
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
-gate: lint-check typecheck dead-code placement duplication test e2e vulnerabilities ## Run every local check.
+# In GitHub Actions, the Release checks workflow runs the specs once for each release, and the gate
+# leaves them out: each merge into develop makes every open PR run its gate again.
+SPECS_LEFT_OUT := $(and $(GITHUB_ACTIONS),$(wildcard e2e))
+gate: lint-check typecheck dead-code placement duplication test $(if $(SPECS_LEFT_OUT),,e2e) vulnerabilities ## Run every local check.
+	@$(if $(SPECS_LEFT_OUT),echo "::notice::The end-to-end specs did not run: make e2e runs them.")
 	@echo "All gate checks passed!"
