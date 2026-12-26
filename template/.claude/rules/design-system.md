@@ -3,6 +3,7 @@ paths:
   - "src/**/*.tsx"
   - "src/**/*.css"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Design system (tokens, typography, components)
 
