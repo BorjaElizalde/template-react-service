@@ -13,8 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # No job here has needs: GitHub registers such a job only when the one before it has ended, and
-  # /release could merge in between.
+  # No job here has needs: GitHub registers such a job late, and /release could merge before it.
   browser-tests:
     name: Browser tests
     runs-on: ubuntu-latest

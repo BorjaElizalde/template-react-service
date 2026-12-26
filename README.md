@@ -82,9 +82,10 @@ The template writes these files once and never updates them, so they are the pro
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
 `renovate.json` and `.claude/settings.project.json`. A first copy keeps the ones the repository
 already has. When an update brings a target that the `Makefile` already has, delete the
-`Makefile`'s. A `vitest.config.ts` that does not import `vitest.base.ts` gets no later change to
-the Vitest settings the template shares: write it as the template's `vitest.config.ts`, with the
-project's own settings in the second argument of `mergeConfig`.
+`Makefile`'s, and take it off the `Makefile`'s own `gate:` line. A `vitest.config.ts` that does not
+import `vitest.base.ts` gets no later change to the Vitest settings the template shares: write it as
+the template's `vitest.config.ts`, with the project's own settings in the second argument of
+`mergeConfig`.
 
 Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
 [Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
@@ -177,12 +178,13 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **Vite**: the build's plugins go in a `vite.config.ts` of the project's own, after `react()`, as
   `@vitejs/plugin-react`'s README shows, and `make test` runs them too. That file imports neither
   `vitest.base.ts` nor `vitest.config.ts`.
-- **Playwright**: once the project has an `e2e/` folder, `make gate` runs its end-to-end specs, except
-  in GitHub Actions. CI runs them once for each release: the `Release checks` workflow runs
-  `make e2e` on the PR from `develop` into `staging`, and `/release` stops when it fails. Add
-  `@playwright/test` to `devDependencies`, and `@types/node` for the `process.env` that the config
-  reads the app's port from. Write a `playwright.config.ts` with `testDir: 'e2e'`: without it,
-  Playwright runs Vitest's tests in `tests/` too. The first run for each Playwright version
+- **Playwright**: once the project has an `e2e/` folder, `make gate` runs its end-to-end specs,
+  except in GitHub Actions. CI runs them once for each release: the `Release checks` workflow runs
+  `make e2e` on the PR from `develop` into `staging`, and `/release` stops when it fails. Delete a
+  `gate: e2e` line in the project's `Makefile`, since it would run them on each PR into `develop`
+  too. Add `@playwright/test` to `devDependencies`, and `@types/node` for the `process.env` that the
+  config reads the app's port from. Write a `playwright.config.ts` with `testDir: 'e2e'`: without
+  it, Playwright runs Vitest's tests in `tests/` too. The first run for each Playwright version
   downloads its browsers, about 500 MB. On Linux, run `npx playwright install-deps` once, for the
   system libraries the browsers need. The `.gitignore` lists `test-results/` and
   `playwright-report/`: add both to one that an older release wrote.

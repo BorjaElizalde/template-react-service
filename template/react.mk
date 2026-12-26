@@ -99,8 +99,7 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
-# The install downloads the browsers that the machine lacks for the project's Playwright version.
-# --with-deps adds the system libraries they need. It takes sudo, so only GitHub Actions runs it.
+# --with-deps adds the browsers' system libraries with sudo, so only GitHub Actions runs it.
 e2e: ## Run the end-to-end specs with Playwright, or skip them when there is no e2e/ folder.
 ifeq ($(wildcard e2e),)
 	@echo "playwright skipped: no e2e/ folder"
@@ -127,7 +126,9 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
 # In GitHub Actions, the Release checks workflow runs the specs once for each release, and the gate
-# leaves them out: each merge into develop makes every open PR run its gate again.
+# leaves them out: each merge into develop makes every open PR run its gate again. Tried caching the
+# browsers, but restoring them takes about as long as the download. Tried only the specs a PR
+# affects, with --only-changed, but it can miss one.
 SPECS_LEFT_OUT := $(and $(GITHUB_ACTIONS),$(wildcard e2e))
 gate: lint-check typecheck dead-code placement duplication test $(if $(SPECS_LEFT_OUT),,e2e) vulnerabilities ## Run every local check.
 	@$(if $(SPECS_LEFT_OUT),echo "::notice::The end-to-end specs did not run: make e2e runs them.")
