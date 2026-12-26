@@ -1,8 +1,10 @@
-import { MODULE, REMIND, SILENT, STOP, answers, cases, editCall, writeCall } from './guard.mjs';
+import { MODULE, SILENT, STOP, answers, cases, editCall, writeCall } from './guard.mjs';
 
 const FIRST_CONFLICT =
   '<<<<<<< HEAD\nrun(1); // @ts-ignore\n=======\nrun(2); // @ts-ignore\n>>>>>>> branch\n';
 const LAST_CONFLICT = '<<<<<<< HEAD\nstop(1);\n=======\nstop(2);\n>>>>>>> branch\n';
+const COMMENT_CONFLICT =
+  '<<<<<<< HEAD\nrun(1); // one hour\n=======\nrun(2); // one hour\n>>>>>>> branch\n';
 const TWO_CONFLICTS = FIRST_CONFLICT + LAST_CONFLICT;
 const ONE_CONFLICT = `run(2); // @ts-ignore\n${LAST_CONFLICT}`;
 const DIRECTIVE_CONFLICT =
@@ -43,10 +45,17 @@ cases(
     ],
     [
       'the last conflict with a new line, which is judged',
-      REMIND,
+      STOP,
       LAST_CONFLICT,
       'stop(3); // the provider pads amounts\n',
       ONE_CONFLICT,
+    ],
+    [
+      'a conflict over the code beside an old comment',
+      SILENT,
+      COMMENT_CONFLICT,
+      'run(3); // one hour\n',
+      COMMENT_CONFLICT,
     ],
     [
       'a conflict whose markers hide an old bare directive from the tree',

@@ -116,17 +116,17 @@ cases(
     ['a global declared for ESLint', SILENT, `/* global process */\n${LOG}`],
     [
       'a line comment that starts with eslint, which ESLint reads as no directive',
-      REMIND,
+      STOP,
       `// eslint needs the parser option for this file\n${LOG}`,
     ],
     [
       'eslint-disable in a line comment, which ESLint does not read',
-      REMIND,
+      STOP,
       `// eslint-disable no-console\n${LOG}`,
     ],
     [
       'eslint-disable in a doc comment, which ESLint does not read',
-      REMIND,
+      STOP,
       `/** eslint-disable no-console */\n${LOG}`,
     ],
   ],
@@ -138,12 +138,12 @@ cases(
   [
     [
       'on the lines above',
-      REMIND,
+      SILENT,
       `// The boot banner prints before the logger exists.\n// ${TRIED}`,
     ],
     [
       'a Tried sentence wrapped over two lines',
-      REMIND,
+      SILENT,
       '// The boot banner prints before the logger exists.\n// Tried the logger, but it is\n//   built later.',
     ],
     [
@@ -151,15 +151,15 @@ cases(
       STOP,
       `// The boot banner prints before the logger exists. ${TRIED}\nconst ready = true;`,
     ],
-    ['a reason whose first word is exported', REMIND, `// exported for the tests. ${TRIED}`],
+    ['a reason whose first word is exported', SILENT, `// exported for the tests. ${TRIED}`],
     [
       'a reason whose second line starts with global',
-      REMIND,
+      SILENT,
       `// The boot banner prints before the\n// global logger exists. ${TRIED}`,
     ],
     [
       'a reason whose second line starts with eslint',
-      REMIND,
+      SILENT,
       `// The boot banner prints before the logger exists, and\n// eslint has no logger rule for it. ${TRIED}`,
     ],
   ],
@@ -181,7 +181,7 @@ cases(
     ['@ts-nocheck with a reason', SILENT, `// @ts-nocheck ${REASON}`],
     [
       '@ts-nocheck with the reason on the lines above',
-      REMIND,
+      SILENT,
       `// The generated client has no types.\n// ${TRIED}\n// @ts-nocheck`,
     ],
     ['@ts-check, which skips nothing', SILENT, '// @ts-check'],
@@ -192,8 +192,13 @@ cases(
       '/* typed later\n   @ts-expect-error */',
     ],
     [
+      '@ts-expect-error on the last line of a block comment, its reason in the comment above',
+      SILENT,
+      `// ${REASON}\n/* typed later\n   @ts-expect-error */`,
+    ],
+    [
       '@ts-expect-error on the last line of a block comment, after its reason',
-      REMIND,
+      SILENT,
       `/* ${REASON}\n   @ts-expect-error */`,
     ],
   ],
@@ -219,18 +224,23 @@ cases(
     ['prettier-ignore, no reason', STOP, '// prettier-ignore'],
     [
       'a reason after it, which stops Prettier reading the directive',
-      REMIND,
+      STOP,
       `// prettier-ignore ${REASON}`,
     ],
-    ['in a doc comment, which Prettier does not read', REMIND, '/** prettier-ignore */'],
+    ['in a doc comment, which Prettier does not read', STOP, '/** prettier-ignore */'],
     [
       'the reason on the lines above',
-      REMIND,
+      SILENT,
       `// The matrix reads as rows.\n// ${TRIED}\n// prettier-ignore`,
     ],
     [
+      'another directive above it, whose reason is not its own',
+      STOP,
+      `// @ts-expect-error ${REASON}\n// prettier-ignore`,
+    ],
+    [
       'another directive between the reason and it',
-      REMIND,
+      SILENT,
       `// The matrix reads as rows.\n// ${TRIED}\n// @ts-expect-error ${REASON}\n// prettier-ignore`,
     ],
   ],
@@ -265,7 +275,12 @@ cases(
       STOP,
       "const hint = 'v8 ignore start';",
     ],
-    ['v8 ignore end, which Vitest does not read', REMIND, '/* v8 ignore end */'],
+    [
+      'v8 ignore start in a string, with its reason on the lines above',
+      SILENT,
+      `// The hint is part of the text. ${TRIED}\nconst hint = 'v8 ignore start';`,
+    ],
+    ['v8 ignore end, which Vitest does not read', STOP, '/* v8 ignore end */'],
     [
       'v8 ignore start with its reason over the lines of its comment',
       SILENT,
@@ -315,13 +330,23 @@ cases(
     ['describe.only', STOP, "describe.only('orders', () => {});"],
     [
       'it.skip with the reason on the lines above',
-      REMIND,
+      SILENT,
       `// The payment sandbox is down on Sundays.\n// ${TRIED}\nit.skip('adds an order', () => {});`,
     ],
     [
       'it.skip with the reason on its line',
-      REMIND,
+      SILENT,
       `it.skip('adds an order', () => {}); // The sandbox is down. ${TRIED}`,
+    ],
+    [
+      'it.skip with the reason on its line and prose above',
+      STOP,
+      `// The fixture holds two orders.\nit.skip('adds an order', () => {}); // The sandbox is down. ${TRIED}`,
+    ],
+    [
+      'it.skip with the reason above and prose on its line',
+      STOP,
+      `// The sandbox is down. ${TRIED}\nit.skip('adds an order', () => {}); // The fixture holds two orders.`,
     ],
     ['it.each, which skips nothing', REMIND, "it.each([1, 2])('adds %i orders', () => {});"],
     ['a skip method of another object', SILENT, 'queue.skip(order);'],
@@ -349,7 +374,7 @@ cases(
     ['on it.for', STOP, "it.for([1])('adds %i orders', { skip: true }, () => {});"],
     [
       'with the reason on the lines above',
-      REMIND,
+      SILENT,
       `// ${OUTSIDE}\nit('adds an order', { skip: true }, () => {});`,
     ],
   ],
@@ -380,7 +405,7 @@ cases(
     ],
     [
       'ctx.skip() with the reason on the lines above',
-      REMIND,
+      SILENT,
       vitestTest(`// ${OUTSIDE}\n  ctx.skip();`),
     ],
     [
@@ -632,6 +657,18 @@ cases(
       SPEC,
       "import { authed } from './fixtures';\n\nauthed('lists the orders', async () => {});\n" +
         "authed.fixme('adds an order', async () => {});",
+    ],
+    [
+      "a runner of the project's fixture file that registers only a skipped test",
+      STOP,
+      SPEC,
+      "import { authed } from './fixtures';\nauthed.fixme('adds an order', async () => {});",
+    ],
+    [
+      'the same with its reason on the lines above',
+      SILENT,
+      SPEC,
+      `import { authed } from './fixtures';\n// ${OUTSIDE}\nauthed.fixme('adds an order', async () => {});`,
     ],
   ],
   (want, rel, content) => answers(writeCall(rel, `${content}\n`), want),
@@ -974,17 +1011,17 @@ cases(
     ],
     [
       'the reason in a JSX comment above',
-      REMIND,
+      SILENT,
       `<main>\n      {/* ${REASON} */}\n      {/* eslint-disable-next-line react/no-danger */}\n      <p />\n    </main>`,
     ],
     [
       'the reason in a JSX comment above prettier-ignore',
-      REMIND,
+      SILENT,
       `<main>\n      {/* The matrix reads as rows. ${TRIED} */}\n      {/* prettier-ignore */}\n      <p />\n    </main>`,
     ],
     [
       'the reason in a JSX comment over two lines',
-      REMIND,
+      SILENT,
       `<main>\n      {/* The matrix reads as rows.\n          ${TRIED} */}\n      {/* prettier-ignore */}\n      <p />\n    </main>`,
     ],
     [

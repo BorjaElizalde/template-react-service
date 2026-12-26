@@ -165,8 +165,7 @@ function textOf(name) {
 // a name that one declaration makes a runner reads as one.
 function rolesIn(nodes, inTestFile) {
   const declared = Map.groupBy(nodes.filter(declaresForTheFile), (node) => node.name.text);
-  const registered = inTestFile ? nodes.filter(registersATest) : [];
-  const registering = new Set(registered.map((call) => call.expression.text));
+  const registering = new Set(inTestFile ? nodes.map(nameRegisteringATest) : []);
   const ofName = new Map();
   const ofNode = new Map();
 
@@ -322,11 +321,16 @@ function passedTo(fn) {
   return ts.isCallExpression(call) && call.arguments.includes(at) ? call : null;
 }
 
-// A call of a name with a title first and a function last, as a test is registered.
-function registersATest(node) {
-  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false;
-  const [first] = node.arguments;
-  return node.arguments.length > 1 && isTitle(first) && isFunction(node.arguments.at(-1));
+function nameRegisteringATest(node) {
+  if (!ts.isCallExpression(node) || !takesATitleAndABody(node.arguments)) return null;
+  const { expression } = node;
+  const skips = ts.isPropertyAccessExpression(expression) && SKIPS.has(expression.name.text);
+  const runnerCalled = skips ? expression.expression : expression;
+  return ts.isIdentifier(runnerCalled) ? runnerCalled.text : null;
+}
+
+function takesATitleAndABody(args) {
+  return args.length > 1 && isTitle(args[0]) && isFunction(args.at(-1));
 }
 
 function isTitle(argument) {

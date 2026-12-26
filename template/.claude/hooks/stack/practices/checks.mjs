@@ -5,6 +5,7 @@ import { parse, read } from './source.mjs';
 import * as testing from './testing.mjs';
 
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
+const CONFIG_SCRIPT = /(\.config|(^|\/)knip)\.[cm]?[jt]s$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
 // The files beside the scripts whose comments start with `#`.
 const HASH_COMMENTED =
@@ -17,19 +18,20 @@ export function* findings(edit) {
 }
 
 // A file that does not parse after the edit gets only the skipped-checks finding, since TypeScript
-// still reads the comments that hold its directives. To the other checks, a file that does not
-// parse before the edit reads as empty.
+// still reads the comments that hold its directives.
 function* scriptFindings(edit) {
   const fresh = read(edit.rel, edit.new);
-  const old = parse(edit.rel, edit.old);
+  const before = read(edit.rel, edit.old);
+  const old = before.parses ? before : null;
   yield* skippedChecks.check(edit, fresh, old);
   if (!fresh.parses) return;
-  yield* comments.inSource(edit, fresh, old);
+  const checkComments = CONFIG_SCRIPT.test(edit.rel) ? comments.inConfig : comments.inCode;
+  yield* checkComments(edit, fresh, before);
   yield* testing.check(edit, fresh, old);
 }
 
 function* tsconfigFindings(edit) {
   const fresh = parse(edit.rel, edit.new);
   if (fresh === null) return;
-  yield* comments.inSource(edit, fresh, parse(edit.rel, edit.old));
+  yield* comments.inConfig(edit, fresh, read(edit.rel, edit.old));
 }
