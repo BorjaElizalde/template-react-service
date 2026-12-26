@@ -5,7 +5,9 @@ import {
   MODULE,
   REMIND,
   SILENT,
+  STOP,
   TEST_FILE,
+  TRIED,
   answers,
   cases,
   editCall,
@@ -13,10 +15,11 @@ import {
 } from './guard.mjs';
 
 const RATE = 'const rate = 60;';
+const CONFIG = 'vite.config.ts';
 const COMPONENT = 'export function Orders() {\n  return <main />;\n}\n';
 
 cases(
-  'a new prose comment in a script reminds',
+  'a new comment in a script stops',
   [
     ['a one-line comment', RATE, `// The provider pads amounts.\n${RATE}`],
     [
@@ -35,15 +38,69 @@ cases(
     ['a comment at the end of new code', RATE, `${RATE}\nconst pad = 2; // the provider pads`],
     ['a comment added to old code', RATE, `${RATE} // one hour`],
     ['a comment that starts with a number', RATE, `${RATE} // 1 hour`],
+    ['a comment that starts with a backtick', RATE, `// \`rate\` is in minutes.\n${RATE}`],
+    ['a divider', RATE, `// --------\n${RATE}`],
+    ['a tag that hides an unused export from knip', RATE, `/** @public */\n${RATE}`],
+    ['a comment in an empty catch', 'load();', 'try {\n  load();\n} catch {\n  // No network.\n}'],
+    [
+      'a reason in the form of a skipped check, with no skipped check',
+      RATE,
+      `// The provider pads amounts. ${TRIED}\n${RATE}`,
+    ],
+    [
+      'a comment above a directive that has its own reason',
+      RATE,
+      `// The provider pads amounts.\n// @ts-expect-error The stub lacks it. ${TRIED}\n${RATE}`,
+    ],
+    [
+      'a comment above a directive that skips no check',
+      RATE,
+      `// The provider pads amounts. ${TRIED}\n/* global process */\n${RATE}`,
+    ],
+    [
+      'a second comment on the line of a directive',
+      RATE,
+      `/* The provider pads amounts. */ ${RATE} // eslint-disable-line no-magic-numbers -- The rate is fixed. ${TRIED}`,
+    ],
+    [
+      'a reason apart from its skipped check',
+      RATE,
+      `// The matrix reads as rows. ${TRIED}\n\n// The matrix reads as rows. ${TRIED}\n// prettier-ignore\n${RATE}`,
+    ],
   ],
-  (old, fresh) => answers(editCall(MODULE, old, fresh), REMIND),
+  (old, fresh) => answers(editCall(MODULE, old, fresh), STOP),
 );
 
 cases(
-  'a new prose comment in other files reminds',
+  'a new comment stops in any script but a config file',
   [
     ['in a test', TEST_FILE, '// The fixture holds two orders.\nconst orders = [];'],
     ['in JSX', APP, 'export function Orders() {\n  return <main>{/* The list. */}</main>;\n}\n'],
+    ['in a Node script', 'scripts/seed.mjs', '// The demo orders.\nseed();\n'],
+  ],
+  (rel, content) => answers(editCall(rel, '', content), STOP),
+);
+
+cases(
+  'the stop names each comment',
+  [
+    [
+      'two comments',
+      `// The provider pads amounts.\n${RATE} // 1 hour`,
+      '- `The provider pads amounts.`\n- `1 hour`',
+    ],
+  ],
+  (content, words) => {
+    const text = says(editCall(MODULE, RATE, content));
+    assert.ok(text.includes(words), text);
+  },
+);
+
+cases(
+  'a new prose comment in a config file reminds',
+  [
+    ['in a Vite config', CONFIG, '// The preview port.\nexport default {};\n'],
+    ['in knip.js', 'knip.js', 'export default {}; // the generated client\n'],
     [
       'in tsconfig.json',
       'tsconfig.json',
@@ -94,6 +151,16 @@ cases(
     ['a pure annotation', MODULE, 'const app = /* @__PURE__ */ create();'],
     ['a vite-ignore hint', MODULE, 'const page = import(/* @vite-ignore */ name);'],
     ['a gitleaks marker', MODULE, "const token = 'abc123'; // gitleaks:allow"],
+    [
+      'the reason above a gitleaks marker',
+      MODULE,
+      `// The sandbox key is public. ${TRIED}\nconst token = 'abc123'; // gitleaks:allow`,
+    ],
+    [
+      'the reason above a directive in a config file',
+      CONFIG,
+      `// The plugin has no types. ${TRIED}\n// @ts-expect-error\nplugin();`,
+    ],
     ['a gitleaks marker in YAML', 'config/app.yaml', 'api_key: abc123 # gitleaks:allow\n'],
     ['a Vitest environment', TEST_FILE, '// @vitest-environment node\nstart();'],
     ['a // inside a string', MODULE, "const url = 'https://x.test/a'; const b = '// no';"],
@@ -117,7 +184,7 @@ cases(
     ['removed in a version', 'The option was removed in v5.0.', 'removed in v5.0'],
   ],
   (comment, words) => {
-    const text = says(editCall(MODULE, RATE, `// ${comment}\n${RATE}`));
+    const text = says(editCall(CONFIG, RATE, `// ${comment}\n${RATE}`));
     assert.ok(text.includes(`It reads like history (\`${words}\`)`), text);
   },
 );
@@ -138,7 +205,7 @@ cases(
     ],
   ],
   (content, words) => {
-    const text = says(editCall(MODULE, RATE, content));
+    const text = says(editCall(CONFIG, RATE, content));
     assert.ok(text.includes(words), text);
     assert.ok(!text.includes('It reads like history'), text);
   },

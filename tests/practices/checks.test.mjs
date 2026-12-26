@@ -1,4 +1,4 @@
-import { MODULE, REMIND, SILENT, STOP, answers, cases, editCall, writeCall } from './guard.mjs';
+import { MODULE, SILENT, STOP, answers, cases, editCall, writeCall } from './guard.mjs';
 
 const FIRST_CONFLICT =
   '<<<<<<< HEAD\nrun(1); // @ts-ignore\n=======\nrun(2); // @ts-ignore\n>>>>>>> branch\n';
@@ -43,7 +43,7 @@ cases(
     ],
     [
       'the last conflict with a new line, which is judged',
-      REMIND,
+      STOP,
       LAST_CONFLICT,
       'stop(3); // the provider pads amounts\n',
       ONE_CONFLICT,

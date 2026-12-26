@@ -5,6 +5,7 @@ import { parse, read } from './source.mjs';
 import * as testing from './testing.mjs';
 
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
+const CONFIG_SCRIPT = /(\.config|(^|\/)knip)\.[cm]?[jt]s$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
 // The files beside the scripts whose comments start with `#`.
 const HASH_COMMENTED =
@@ -24,12 +25,13 @@ function* scriptFindings(edit) {
   const old = parse(edit.rel, edit.old);
   yield* skippedChecks.check(edit, fresh, old);
   if (!fresh.parses) return;
-  yield* comments.inSource(edit, fresh, old);
+  const checkComments = CONFIG_SCRIPT.test(edit.rel) ? comments.inConfig : comments.inCode;
+  yield* checkComments(edit, fresh, old);
   yield* testing.check(edit, fresh, old);
 }
 
 function* tsconfigFindings(edit) {
   const fresh = parse(edit.rel, edit.new);
   if (fresh === null) return;
-  yield* comments.inSource(edit, fresh, parse(edit.rel, edit.old));
+  yield* comments.inConfig(edit, fresh, parse(edit.rel, edit.old));
 }

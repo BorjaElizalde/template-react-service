@@ -8,7 +8,7 @@ import {
 } from './directives.mjs';
 import { REASON_STEPS, reasonForm, short, stop } from './practice.mjs';
 import { skippedTests } from './skipped-tests.mjs';
-import { commentOn, commentsAbove, commentsOnLine, lineOf } from './source.mjs';
+import { commentsAbove, commentsOnLine, isDirective, lineOf, wordsOf } from './source.mjs';
 
 const STOPPED =
   'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a' +
@@ -51,6 +51,29 @@ export function* check(edit, fresh, old) {
     .map(({ at, form }) => `- \`${short(edit.new[at])}\`\n  Write it in this form: ${form}`)
     .join('\n');
   yield stop(`${STOPPED}${REASON_STEPS}${WHERE_THE_REASON_GOES}${skips}`);
+}
+
+export function commentsOfSkippedChecks(source) {
+  const typescriptDirectives = errorDirectives(source).map(({ found }) => found);
+  const reasons = placesOfReasons(source).filter((place) => reasonForm(wordsOf(place)));
+  return new Set([
+    ...source.comments.filter(isDirective),
+    ...typescriptDirectives,
+    ...reasons.flat(),
+  ]);
+}
+
+function placesOfReasons(source) {
+  const { comments } = source;
+  const testSkipLines = [...testSkips(source)].map(({ at }) => at);
+  const skipLines = skipsOf(source).map(({ at }) => at);
+  const onSkipLines = skipLines.flatMap((at) => commentsOnLine(comments, at));
+  const allowedSecrets = comments.filter(({ text }) => text.includes('gitleaks:allow'));
+  const firstLines = [...onSkipLines, ...allowedSecrets].map(({ start }) => start);
+  return [
+    ...testSkipLines.map((at) => commentsBeside(comments, at)),
+    ...[...skipLines, ...firstLines].map((at) => commentsAbove(comments, at)),
+  ];
 }
 
 // For each kind, as many of its skips without a reason as the edit adds, those on the lines it
@@ -257,7 +280,7 @@ function* testSkips({ file, comments }) {
     const at = lineOf(file, found.at);
     const inForm =
       reasonForm(found.description?.text ?? '') ||
-      reasonForm(`${commentOn(comments, at)}\n${commentsAbove(comments, at)}`);
+      reasonForm(wordsOf(commentsBeside(comments, at)));
     yield skip(found.kind, at, inForm, testSkipForm(found.description));
   }
 }
@@ -274,9 +297,13 @@ function testSkipForm(told) {
   return `${written}, or that reason ${above}`;
 }
 
+function commentsBeside(comments, at) {
+  return [...commentsOnLine(comments, at), ...commentsAbove(comments, at)];
+}
+
 // The reason is in the form in the directive's own words, or on the comment lines above it.
 function reasoned(words, comments, line) {
-  return reasonForm(words) || reasonForm(commentsAbove(comments, line));
+  return reasonForm(words) || reasonForm(wordsOf(commentsAbove(comments, line)));
 }
 
 // The line of a comment that holds the character at an index of its text.

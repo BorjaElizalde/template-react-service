@@ -151,25 +151,21 @@ export function isPlain(found) {
   return /^[a-z0-9]/i.test(found.body) && !isDirective(found);
 }
 
-// The comment that shares the line with code, where a short reason goes.
-export function commentOn(comments, at) {
-  const [found] = commentsOnLine(comments, at);
-  return found ? found.body : '';
-}
-
 export function commentsOnLine(comments, at) {
   return lookup(ON_LINE, comments, commentsOnEachLine).get(at) ?? [];
 }
 
-// The words of the comment lines directly above a line, where a reason goes that does not fit on
-// it. The walk passes over a directive, whose words are for its tool.
+export function wordsOf(comments) {
+  return comments.map((found) => found.body).join('\n');
+}
+
 export function commentsAbove(comments, at) {
-  return lookup(WORDS_ABOVE, comments, wordsAboveEachLine).get(at) ?? '';
+  return lookup(ABOVE, comments, commentsAboveEachLine).get(at) ?? [];
 }
 
 // The checks ask about many lines of one file, so each lookup of its comments is built once.
 const ON_LINE = new WeakMap();
-const WORDS_ABOVE = new WeakMap();
+const ABOVE = new WeakMap();
 
 function lookup(built, comments, build) {
   if (!built.has(comments)) built.set(comments, build(comments));
@@ -187,19 +183,12 @@ function commentsOnEachLine(comments) {
   return lines;
 }
 
-// Nothing but a brace comes before a comment that stands alone, so no two of them end on one line.
-// Taken from the top down, the words above the line after one are the words above it, then its
-// own unless it is a directive.
-function wordsAboveEachLine(comments) {
+function commentsAboveEachLine(comments) {
   const above = new Map();
   const alone = comments.filter((each) => each.alone).sort((one, other) => one.end - other.end);
   for (const found of alone) {
-    const higher = above.get(found.start);
-    if (!isDirective(found)) {
-      above.set(found.end + 1, higher === undefined ? found.body : `${higher}\n${found.body}`);
-    } else if (higher !== undefined) {
-      above.set(found.end + 1, higher);
-    }
+    const higher = above.get(found.start) ?? [];
+    above.set(found.end + 1, isDirective(found) ? higher : [...higher, found]);
   }
   return above;
 }
