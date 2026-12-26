@@ -55,24 +55,18 @@ export function* check(edit, fresh, old) {
 
 export function commentsOfSkippedChecks(source) {
   const typescriptDirectives = errorDirectives(source).map(({ found }) => found);
-  const reasons = placesOfReasons(source).filter((place) => reasonForm(wordsOf(place)));
-  return new Set([
-    ...source.comments.filter(isDirective),
-    ...typescriptDirectives,
-    ...reasons.flat(),
-  ]);
+  const directives = [...source.comments.filter(isDirective), ...typescriptDirectives];
+  const reasons = placesOfReasons(source, directives).filter((place) => reasonForm(wordsOf(place)));
+  return new Set([...directives, ...reasons.flat()]);
 }
 
-function placesOfReasons(source) {
+function placesOfReasons(source, directives) {
   const { comments } = source;
   const testSkipLines = [...testSkips(source)].map(({ at }) => at);
-  const skipLines = skipsOf(source).map(({ at }) => at);
-  const onSkipLines = skipLines.flatMap((at) => commentsOnLine(comments, at));
-  const allowedSecrets = comments.filter(({ text }) => text.includes('gitleaks:allow'));
-  const firstLines = [...onSkipLines, ...allowedSecrets].map(({ start }) => start);
+  const lines = [...directives.map(({ start }) => start), ...skipsOf(source).map(({ at }) => at)];
   return [
     ...testSkipLines.map((at) => commentsBeside(comments, at)),
-    ...[...skipLines, ...firstLines].map((at) => commentsAbove(comments, at)),
+    ...lines.map((at) => commentsAbove(comments, at)),
   ];
 }
 

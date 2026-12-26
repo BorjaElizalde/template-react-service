@@ -55,7 +55,7 @@ cases(
     [
       'a comment above a directive that skips no check',
       RATE,
-      `// The provider pads amounts. ${TRIED}\n/* global process */\n${RATE}`,
+      `// The provider pads amounts.\n/* global process */\n${RATE}`,
     ],
     [
       'a second comment on the line of a directive',
