@@ -36,7 +36,7 @@ test('/gate skips each file the template owns that the checks stop', () => {
 
 test('/gate checks each file the project owns after the first copy', () => {
   const seeded = files.filter(({ rel }) => SEEDED.includes(rel));
-  assert.equal(seeded.length, SEEDED.length);
+  assert.deepEqual(new Set(seeded.map(({ rel }) => rel)), new Set(SEEDED));
   assert.deepEqual(
     seeded.filter(gateSkips).map(({ rel }) => rel),
     [],
