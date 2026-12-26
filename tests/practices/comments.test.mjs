@@ -39,6 +39,7 @@ cases(
     ['a comment added to old code', RATE, `${RATE} // one hour`],
     ['a comment that starts with a number', RATE, `${RATE} // 1 hour`],
     ['a comment that starts with a backtick', RATE, `// \`rate\` is in minutes.\n${RATE}`],
+    ['a comment that starts with !', RATE, `// !rate means free.\n${RATE}`],
     ['a divider', RATE, `// --------\n${RATE}`],
     ['a tag that hides an unused export from knip', RATE, `/** @public */\n${RATE}`],
     ['a comment in an empty catch', 'load();', 'try {\n  load();\n} catch {\n  // No network.\n}'],
@@ -149,6 +150,7 @@ cases(
     ['a shebang', MODULE, '#!/usr/bin/env node\nstart();'],
     ['a reference directive', MODULE, '/// <reference types="vite/client" />\nstart();'],
     ['a pure annotation', MODULE, 'const app = /* @__PURE__ */ create();'],
+    ['a comment a bundler keeps', MODULE, '/*! Licensed under MIT. */\nstart();'],
     ['a vite-ignore hint', MODULE, 'const page = import(/* @vite-ignore */ name);'],
     ['a gitleaks marker', MODULE, "const token = 'abc123'; // gitleaks:allow"],
     [

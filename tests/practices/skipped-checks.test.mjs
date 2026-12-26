@@ -338,6 +338,16 @@ cases(
       SILENT,
       `it.skip('adds an order', () => {}); // The sandbox is down. ${TRIED}`,
     ],
+    [
+      'it.skip with the reason on its line and prose above',
+      STOP,
+      `// The fixture holds two orders.\nit.skip('adds an order', () => {}); // The sandbox is down. ${TRIED}`,
+    ],
+    [
+      'it.skip with the reason above and prose on its line',
+      STOP,
+      `// The sandbox is down. ${TRIED}\nit.skip('adds an order', () => {}); // The fixture holds two orders.`,
+    ],
     ['it.each, which skips nothing', REMIND, "it.each([1, 2])('adds %i orders', () => {});"],
     ['a skip method of another object', SILENT, 'queue.skip(order);'],
   ],
@@ -647,6 +657,18 @@ cases(
       SPEC,
       "import { authed } from './fixtures';\n\nauthed('lists the orders', async () => {});\n" +
         "authed.fixme('adds an order', async () => {});",
+    ],
+    [
+      "a runner of the project's fixture file that registers only a skipped test",
+      STOP,
+      SPEC,
+      "import { authed } from './fixtures';\nauthed.fixme('adds an order', async () => {});",
+    ],
+    [
+      'the same with its reason on the lines above',
+      SILENT,
+      SPEC,
+      `import { authed } from './fixtures';\n// ${OUTSIDE}\nauthed.fixme('adds an order', async () => {});`,
     ],
   ],
   (want, rel, content) => answers(writeCall(rel, `${content}\n`), want),

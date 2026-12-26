@@ -14,7 +14,8 @@ export let ts;
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
 const MARKER =
-  /^(@ts-|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
+  /^(@ts-|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z])/;
+const KEPT_BY_A_BUNDLER = /^\/[/*]!/;
 const QUOTED = /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/g;
 
 // The syntax tree and comments of a script, or of JSON as tsconfig.json holds it, with comments;
@@ -143,7 +144,8 @@ export function isDirective(found) {
     prettierIgnores(found) ||
     coverageHint(found) !== null ||
     COVERAGE_RANGE.test(found.text) ||
-    MARKER.test(found.body)
+    MARKER.test(found.body) ||
+    KEPT_BY_A_BUNDLER.test(found.text)
   );
 }
 

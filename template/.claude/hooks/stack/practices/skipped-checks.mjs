@@ -53,7 +53,7 @@ export function* check(edit, fresh, old) {
   yield stop(`${STOPPED}${REASON_STEPS}${WHERE_THE_REASON_GOES}${skips}`);
 }
 
-export function commentsOfSkippedChecks(source) {
+export function directivesAndReasons(source) {
   const typescriptDirectives = errorDirectives(source).map(({ found }) => found);
   const directives = [...source.comments.filter(isDirective), ...typescriptDirectives];
   const reasons = placesOfReasons(source, directives).filter((place) => reasonForm(wordsOf(place)));
@@ -65,7 +65,7 @@ function placesOfReasons(source, directives) {
   const testSkipLines = [...testSkips(source)].map(({ at }) => at);
   const lines = [...directives.map(({ start }) => start), ...skipsOf(source).map(({ at }) => at)];
   return [
-    ...testSkipLines.map((at) => commentsBeside(comments, at)),
+    ...testSkipLines.map((at) => commentsOnLine(comments, at)),
     ...lines.map((at) => commentsAbove(comments, at)),
   ];
 }
@@ -272,9 +272,9 @@ function* jscpdSkips({ comments }) {
 function* testSkips({ file, comments }) {
   for (const found of skippedTests(file)) {
     const at = lineOf(file, found.at);
+    const words = found.description?.text ?? '';
     const inForm =
-      reasonForm(found.description?.text ?? '') ||
-      reasonForm(wordsOf(commentsBeside(comments, at)));
+      reasonForm(wordsOf(commentsOnLine(comments, at))) || reasoned(words, comments, at);
     yield skip(found.kind, at, inForm, testSkipForm(found.description));
   }
 }
@@ -289,10 +289,6 @@ function testSkipForm(told) {
       ? `{ type: '${told.type}', description: '${TEST_SKIP_REASON}' }`
       : `${told.callee}(<condition>, '${TEST_SKIP_REASON}')`;
   return `${written}, or that reason ${above}`;
-}
-
-function commentsBeside(comments, at) {
-  return [...commentsOnLine(comments, at), ...commentsAbove(comments, at)];
 }
 
 // The reason is in the form in the directive's own words, or on the comment lines above it.

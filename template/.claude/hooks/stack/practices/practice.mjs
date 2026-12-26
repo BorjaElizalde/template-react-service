@@ -17,11 +17,6 @@ export function andMore(items) {
   return items.length > 1 ? ` (and ${items.length - 1} more)` : '';
 }
 
-export const DURABILITY =
-  "Will it still be true, and still make sense, in a year, to a reader who never saw today's" +
-  ' change? Say what holds, not what changed: no versions it moved from, no past bugs, no' +
-  ' "now", "no longer", "since" or "used to".';
-
 // A Tried sentence starts the text or follows a full stop or a line break.
 const TRIED = /(?:^|[.\n])\s*tried\s/i;
 
