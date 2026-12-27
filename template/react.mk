@@ -18,7 +18,17 @@ INSTALLED := node_modules/.package-lock.json
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
 # uv's cache may drop, so each start installs it again. pre-commit refuses while core.hooksPath is
 # set, as husky sets it.
+# The npm install of an old branch that still has husky sets it for the whole clone, and git then
+# skips the hook that pre-commit installed. Git 2.54 or later also runs a hook that its config
+# names, whatever core.hooksPath says. While it is not set, the installed hook runs, and a second
+# run would repeat every check. A branch without the template has no pre-commit config, so
+# pre-commit would fail each commit there. The config's lines come first, since the install stops
+# the target while core.hooksPath is set.
+HOOK_WHILE_HOOKS_PATH_IS_SET := if git config core.hooksPath >/dev/null && \
+  [ -f pre-commit.base.yaml ]; then uvx --quiet pre-commit run; fi
 commit-hooks:
+	git config hook.commit-hooks.command '$(HOOK_WHILE_HOOKS_PATH_IS_SET)'
+	git config hook.commit-hooks.event pre-commit
 	uvx --quiet pre-commit install
 
 claude: commit-hooks

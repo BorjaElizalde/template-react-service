@@ -3,6 +3,7 @@ paths:
   - "src/**"
   - "tests/**"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # TypeScript conventions
 

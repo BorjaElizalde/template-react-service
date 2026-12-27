@@ -10,6 +10,7 @@ paths:
   - ".gitleaksignore"
   - ".gitleaks.toml"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Skipped checks
 
