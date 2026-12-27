@@ -51,9 +51,10 @@ test('the shipped Release checks run make e2e on the PR into staging, in no job 
 });
 
 test("Release checks that do not pass print each error-context.md, also at the job's time limit", () => {
+  const files = 'test-results/*/error-context.md';
   const print = steps(RELEASE_CHECKS).at(-1);
-  assert.match(print, /^ *if: \$\{\{ !success\(\) && /m);
-  assert.equal(command(print), 'tail -v -n +1 test-results/*/error-context.md');
+  assert.ok(print.includes(`if: \${{ !success() && hashFiles('${files}') }}\n`), print);
+  assert.equal(command(print), `tail -v -n +1 ${files}`);
 });
 
 // This repository's Gate runs the shipped action, so in GitHub Actions this test runs under its
