@@ -45,13 +45,15 @@ test("the format hook of the main checkout and a worktree's own format a file in
   });
 });
 
-const elsewhere = newFolder('another-repository');
-git(elsewhere, 'init', '-q');
+// Another repository, whose Makefile lists its files too. A clone is its own main checkout: no
+// checkout it reaches has node_modules.
+const clone = newFolder('clone');
+git(rendered('project'), 'clone', '--quiet', '.', clone);
 writeFiles(project, { '.prettierignore': 'ignored.ts\n' });
 for (const [name, folder, file, content] of [
   ['one the gate leaves out', project, '.claude/case.ts', UNFORMATTED],
   ['one .prettierignore lists', project, 'ignored.ts', UNFORMATTED],
-  ['one in another repository', elsewhere, 'case.ts', UNFORMATTED],
+  ['one in another repository', clone, 'case.ts', UNFORMATTED],
   ['one Prettier cannot parse', project, 'src/app/broken.ts', 'export const x = (;\n'],
 ]) {
   test(`the format hook leaves any other file as written: ${name}`, () => {
@@ -79,10 +81,7 @@ test("in a worktree with no node_modules, the guard reads with the main checkout
   });
 });
 
-// A clone is its own main checkout: no checkout it reaches has node_modules.
 test('in a clone with no node_modules, the guard installs them to check a script, and not a Makefile', () => {
-  const clone = join(newFolder('clone'), 'project');
-  git(rendered('project'), 'clone', '--quiet', '.', clone);
   const commented = '# The dev server.\ndev:\n\tvite\n';
   assert.equal(decisionOnAWrite(clone, 'Makefile', commented), 'remind');
   assert.ok(!existsSync(join(clone, 'node_modules')));
