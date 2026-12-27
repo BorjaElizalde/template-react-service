@@ -12,10 +12,10 @@ function actionsUsed(file) {
   return [...action.matchAll(/^\s*- uses: ([^@\s]+)/gm)].map(([, name]) => name);
 }
 
-// Each step of the action, as its text after the `- ` that starts it.
+// Each step of an action or a workflow, as its text after the `- ` that starts it.
 function steps(file) {
   return readFileSync(join(ROOT, file), 'utf8')
-    .split(/^ {4}- /m)
+    .split(/^ {4,6}- /m)
     .slice(1);
 }
 
@@ -48,6 +48,12 @@ test('the shipped Release checks run make e2e on the PR into staging, in no job 
   assert.match(workflow, /^on:\n {2}pull_request:\n {4}branches: \[staging\]\n\n/m);
   assert.match(workflow, /- uses: \.\/\.github\/actions\/gate\n +with:\n +target: e2e\n/);
   assert.doesNotMatch(workflow, /^ +needs:/m);
+});
+
+test("Release checks that do not pass keep Playwright's files, also at the job's time limit", () => {
+  const upload = steps(RELEASE_CHECKS).find((step) => step.includes('actions/upload-artifact@'));
+  assert.match(upload, /^if: \$\{\{ !success\(\) \}\}$/m);
+  assert.match(upload, /^ +path: \|\n +test-results\/\n +playwright-report\/$/m);
 });
 
 // This repository's Gate runs the shipped action, so in GitHub Actions this test runs under its

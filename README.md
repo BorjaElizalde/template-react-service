@@ -195,6 +195,11 @@ under a name the template doesn't use is the project's, and an update keeps it.
   need more, such as a secret, delete `.github/workflows/release-checks.yaml`: an update does not
   bring it back.
 
+  When the specs fail in CI, the run keeps `test-results/` and `playwright-report/` as the artifact
+  `playwright`, for 90 days unless the repository's settings give another number. The files can
+  hold what the app showed and sent during the run. Anyone who can read the repository can download
+  them: in a public one, anyone signed in to GitHub.
+
   A person can still merge a PR whose check failed, unless a ruleset requires the check. Where
   `staging` has a ruleset, add `End-to-end specs` to its required checks.
 
