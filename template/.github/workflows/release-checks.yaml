@@ -18,11 +18,7 @@ jobs:
       - uses: ./.github/actions/gate
         with:
           target: e2e
-      # Not failure(): it is false when the job runs into its time limit.
-      - if: ${{ !success() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: playwright
-          path: |
-            test-results/
-            playwright-report/
+      # Playwright's log lacks the page, and the errors too when the job hits its time limit.
+      - name: Print the error-context.md of each failed spec
+        if: ${{ !success() && hashFiles('test-results/*/error-context.md') }}
+        run: tail -v -n +1 test-results/*/error-context.md

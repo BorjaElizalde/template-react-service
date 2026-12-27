@@ -50,10 +50,10 @@ test('the shipped Release checks run make e2e on the PR into staging, in no job 
   assert.doesNotMatch(workflow, /^ +needs:/m);
 });
 
-test("Release checks that do not pass keep Playwright's files, also at the job's time limit", () => {
-  const upload = steps(RELEASE_CHECKS).find((step) => step.includes('actions/upload-artifact@'));
-  assert.match(upload, /^if: \$\{\{ !success\(\) \}\}$/m);
-  assert.match(upload, /^ +path: \|\n +test-results\/\n +playwright-report\/$/m);
+test("Release checks that do not pass print each error-context.md, also at the job's time limit", () => {
+  const print = steps(RELEASE_CHECKS).at(-1);
+  assert.match(print, /^ *if: \$\{\{ !success\(\) && /m);
+  assert.equal(command(print), 'tail -v -n +1 test-results/*/error-context.md');
 });
 
 // This repository's Gate runs the shipped action, so in GitHub Actions this test runs under its

@@ -33,9 +33,6 @@ paths:
   port. The config reads the port from a file that each worktree has, or takes the one that Vite
   picks: `wait: { stdout: /localhost:(?<app_port>\d+)/ }` in `webServer` reads that port, and
   `baseURL` takes it from `process.env.APP_PORT`
-- In CI, each failed spec leaves a trace: `trace` in `playwright.config.ts` is
-  `retain-on-failure`, or `on-first-retry` where `retries` is set. When the specs fail on a
-  release, `gh run download <run id> -n playwright` gets the files that Playwright wrote there
 - A fixture holds only what the scenario needs. Use the seed data: do not invent a value that
   looks real only to keep an assertion
 - Find an element by its role or its label, as a user does, never by a test ID
