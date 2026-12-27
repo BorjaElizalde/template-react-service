@@ -42,6 +42,14 @@ tester.run('mobile-import-discipline', reactService.rules['mobile-import-discipl
     at(
       PARENT,
       `
+        import { useIsMobile } from '@shared/hooks/useIsMobile';
+        import { ChildMobile } from '@features/example/ChildMobile';
+        export const child = useIsMobile() ? ChildMobile : null;
+      `,
+    ),
+    at(
+      PARENT,
+      `
         import { useIsBelowLg as useCompactLayout } from '@shared/hooks/useIsMobile';
         import { ChildMobile } from '@features/example/ChildMobile';
         export const child = useCompactLayout() ? ChildMobile : null;
