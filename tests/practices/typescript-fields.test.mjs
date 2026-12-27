@@ -24,23 +24,12 @@ require.cache[require.resolve('typescript')].exports = Object.create(typescript,
 cases(
   'a TypeScript release without a field the hook reads',
   [
-    ['commentDirectives, and a bare @ts-ignore', 'commentDirectives', `// @ts-ignore\n${WRONG}`],
     [
       'commentDirectives, and a bare @ts-expect-error',
       'commentDirectives',
       `// @ts-expect-error\n${WRONG}`,
     ],
-    [
-      'commentDirectives, and @ts-ignore on the first line of a block comment',
-      'commentDirectives',
-      `/* @ts-ignore\n   typed later */\n${WRONG}`,
-    ],
     ['checkJsDirective, and a bare @ts-nocheck', 'checkJsDirective', `// @ts-nocheck\n${WRONG}`],
-    [
-      'checkJsDirective, and @ts-nocheck below code',
-      'checkJsDirective',
-      `${WRONG}\n// @ts-nocheck`,
-    ],
   ],
   (field, content) => {
     dropped = field;

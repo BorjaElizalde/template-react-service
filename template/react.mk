@@ -12,13 +12,23 @@ BIN := node_modules/.bin
 INSTALLED := node_modules/.package-lock.json
 
 .PHONY: commit-hooks lint lint-check formatted-files typecheck dead-code placement duplication \
-  test vulnerabilities gate
+  test e2e vulnerabilities gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the Python of a uvx environment, which
 # uv's cache may drop, so each start installs it again. pre-commit refuses while core.hooksPath is
 # set, as husky sets it.
+# The npm install of an old branch that still has husky sets it for the whole clone, and git then
+# skips the hook that pre-commit installed. Git 2.54 or later also runs a hook that its config
+# names, whatever core.hooksPath says. While it is not set, the installed hook runs, and a second
+# run would repeat every check. A branch without the template has no pre-commit config, so
+# pre-commit would fail each commit there. The config's lines come first, since the install stops
+# the target while core.hooksPath is set.
+HOOK_WHILE_HOOKS_PATH_IS_SET := if git config core.hooksPath >/dev/null && \
+  [ -f pre-commit.base.yaml ]; then uvx --quiet pre-commit run; fi
 commit-hooks:
+	git config hook.commit-hooks.command '$(HOOK_WHILE_HOOKS_PATH_IS_SET)'
+	git config hook.commit-hooks.event pre-commit
 	uvx --quiet pre-commit install
 
 claude: commit-hooks
@@ -31,13 +41,13 @@ $(INSTALLED): package.json package-lock.json
 	npm ci
 	@touch $@
 
-lint lint-check typecheck dead-code duplication test: $(INSTALLED)
+lint lint-check typecheck dead-code duplication test e2e: $(INSTALLED)
 
 # The template's own files at the project's root. The template's tests check them, so ESLint,
 # prettier and jscpd leave them out: a project whose tool is newer than the template's could not
 # fix them.
-TEMPLATE_FILES := eslint.base.js knip.base.js vitest.base.ts tsconfig.base.json .jscpd.json \
-  eslint-rules scripts/placement-audit.mjs scripts/held-files.mjs
+TEMPLATE_FILES := eslint.base.js knip.base.js vitest.base.ts types.base.d.ts tsconfig.base.json \
+  .jscpd.json eslint-rules scripts/placement-audit.mjs scripts/held-files.mjs
 # Runs the command after the pathspecs and `--` on the files git holds or would add that they
 # match, each name an argument of its own. ESLint, prettier and jscpd take the files by name: in a
 # folder it walks, ESLint reads a file that git ignores, and prettier and jscpd skip a committed
@@ -89,6 +99,15 @@ else
 	$(BIN)/vitest run --coverage
 endif
 
+# --with-deps adds the browsers' system libraries with sudo, so only GitHub Actions runs it.
+e2e: ## Run the end-to-end specs with Playwright, or skip them when there is no e2e/ folder.
+ifeq ($(wildcard e2e),)
+	@echo "playwright skipped: no e2e/ folder"
+else
+	$(BIN)/playwright install $(if $(GITHUB_ACTIONS),--with-deps)
+	$(BIN)/playwright test --forbid-only
+endif
+
 # In GitHub Actions, a line that starts with ::error:: shows as an annotation on the run.
 ANNOTATION := $(if $(GITHUB_ACTIONS),::error::)
 # Runs the command after it, and fails it after 10 s. npm's --fetch-timeout leaves the connection
@@ -106,5 +125,6 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "that only another one brings; else remove or replace the package that brings it. On a" \
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
-gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every local check.
+# No e2e: a task passes the gate several times, and runs the specs once, before its PR is ready.
+gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every check but the end-to-end specs.
 	@echo "All gate checks passed!"

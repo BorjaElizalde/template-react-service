@@ -72,11 +72,11 @@ ones the app does not have. To change the answer later, name every part the app 
 uvx copier update -a .copier-answers.react-service.yaml --data 'parts=[data-layer, observability]'
 ```
 
-The template brings the checks, not the app. The checks expect a Vite app with its code in `src/`
-and its tests in `tests/`: `src/app/` and `src/main.tsx` start the app, `src/features/` holds the
-features, and `src/shared/` holds what two or more of them use. The first install of the
-dependencies writes `package-lock.json`, whether `make gate`, a commit or a Claude session runs it:
-commit it.
+The template brings the checks, not the app. The checks expect a Vite app with its code in `src/`,
+its tests in `tests/` and its Playwright specs, if it has any, in `e2e/`: `src/app/` and
+`src/main.tsx` start the app, `src/features/` holds the features, and `src/shared/` holds what two
+or more of them use. The first install of the dependencies writes `package-lock.json`, whether
+`make gate`, a commit or a Claude session runs it: commit it.
 
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
@@ -107,12 +107,13 @@ Then merge by hand, in three parts. `make claude` and `make gate` run once the `
 `react.mk`, and the merge is done when `make gate` passes.
 
 - **The files the template writes once**: merge the template's copy into each one the copy kept,
-  from `template/` at the release's tag, where `package.json` is `package.json.jinja`. The
-  `Makefile` gets `include react.mk`, and `package.json` each package of the template's
-  `devDependencies`, such as `jscpd`, since `make gate` runs them. The `.gitignore` gets
-  `*.tsbuildinfo`, since `make typecheck` writes these files. A `tsconfig.json` that holds only
-  `references` keeps only them, and each tsconfig it references extends `tsconfig.base.json`
-  instead, since `make typecheck` fails a tsconfig that has both files of its own and `references`.
+  from `template/` at the release's tag. The `Makefile` gets `include react.mk`, and
+  `package.json` each package of the template's `devDependencies`, such as `jscpd`, since
+  `make gate` runs them. The `.gitignore` gets `*.tsbuildinfo`, since `make typecheck` writes these
+  files, and `test-results/` and `playwright-report/`, since Playwright writes them. A
+  `tsconfig.json` that holds only `references` keeps only them, and each tsconfig it references
+  extends `tsconfig.base.json` instead, since `make typecheck` fails a tsconfig that has both files
+  of its own and `references`.
 - **The replaced files**: put what the project still needs from each, as `git diff` shows it, in
   the project's own files, as [Extend](#extend) says. A rule's text goes in a rule under another
   name, Claude Code settings and hooks in `.claude/settings.project.json`, and a CI job or step in
@@ -124,7 +125,12 @@ Then merge by hand, in three parts. `make claude` and `make gate` run once the `
   `gate_paths_ignore`. The copy writes the template's `.pre-commit-config.yaml`: put the
   repository's own commit hooks back after `template-hooks`, and leave out those it already runs.
   Move the hooks of a tool that sets `core.hooksPath`, such as husky, there too, then remove the
-  tool and unset `core.hooksPath` in each clone, since `make claude` stops while it is set.
+  tool and unset `core.hooksPath` in each clone, since `make claude` stops while it is set. The
+  install of an old branch that still has the tool sets it again, for every worktree of the clone.
+  With git 2.54 or later, a commit then still runs the `pre-commit` hooks, but none of another
+  stage, such as `commit-msg`. With an older git it runs no hook, and nothing says so. Ubuntu 26.04
+  and earlier ship an older one: install git from
+  [git's archive for Ubuntu](https://launchpad.net/~git-core/+archive/ubuntu/ppa) there.
 - **The duplicates**: delete each file, target, npm script, setting and rule of the project's that
   does what one of the template's does, once what the project still needs from it is in the
   project's own files. Of two config files for one tool, the tool reads one and ignores the other:
@@ -171,6 +177,27 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **Vite**: the build's plugins go in a `vite.config.ts` of the project's own, after `react()`, as
   `@vitejs/plugin-react`'s README shows, and `make test` runs them too. That file imports neither
   `vitest.base.ts` nor `vitest.config.ts`.
+- **Playwright**: `make gate` leaves out the end-to-end specs in `e2e/`, so that it stays quick.
+  `make e2e` runs them, and `make gate e2e` runs both. A session runs them once for each PR, just
+  before it marks the PR ready, and CI once for each release: the `Release checks` workflow runs
+  `make e2e` on the PR from `develop` into `staging`, and `/release` stops when it fails. Delete a
+  `gate: e2e` line in the project's `Makefile`, since it would put the specs back in the gate.
+
+  To have specs, add `@playwright/test` to `devDependencies`, and `@types/node` for the
+  `process.env` that the config reads the app's port from. Write a `playwright.config.ts` with
+  `testDir: 'e2e'`: without it, Playwright runs Vitest's tests in `tests/` too. The first run for
+  each Playwright version downloads its browsers, about 500 MB. On Linux, run
+  `npx playwright install-deps` once, for the system libraries the browsers need. The `.gitignore`
+  lists `test-results/` and `playwright-report/`: add both to one that an older release wrote.
+
+  A project that already runs its specs in a workflow of its own keeps one of the two, or they run
+  twice for each release. When `make e2e` is all they need in CI, delete the project's. When they
+  need more, such as a secret, delete `.github/workflows/release-checks.yaml`: an update does not
+  bring it back.
+
+  A person can still merge a PR whose check failed, unless a ruleset requires the check. Where
+  `staging` has a ruleset, add `End-to-end specs` to its required checks.
+
 - **Prettier**: a file it must leave as written goes in `.prettierignore`, with the reason the
   rules in `.claude/rules/` ask for.
 - **jscpd**: a copy that must stay goes between `// jscpd:ignore-start` and `// jscpd:ignore-end`,

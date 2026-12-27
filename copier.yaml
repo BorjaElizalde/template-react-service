@@ -17,11 +17,12 @@ _skip_if_exists:
   - vitest.config.ts
 
 # Copier renders each pattern with the answers; one that renders empty excludes nothing.
+# An update also applies them to a render of the old release, where parts may be undefined.
 _exclude:
-  - "{% if 'design-system' not in parts %}.claude/rules/design-system.md{% endif %}"
-  - "{% if 'data-layer' not in parts %}.claude/rules/data-layer.md{% endif %}"
-  - "{% if 'translations' not in parts %}.claude/rules/translations.md{% endif %}"
-  - "{% if 'observability' not in parts %}.claude/rules/observability.md{% endif %}"
+  - "{% if parts is defined and 'design-system' not in parts %}.claude/rules/design-system.md{% endif %}"
+  - "{% if parts is defined and 'data-layer' not in parts %}.claude/rules/data-layer.md{% endif %}"
+  - "{% if parts is defined and 'translations' not in parts %}.claude/rules/translations.md{% endif %}"
+  - "{% if parts is defined and 'observability' not in parts %}.claude/rules/observability.md{% endif %}"
 
 # Copier prints it after each copy, and cannot tell whether the folder held files before it.
 _message_after_copy: >-

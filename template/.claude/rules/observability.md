@@ -5,6 +5,7 @@ paths:
   - "src/main.tsx"
   - "vite.config.*"
 ---
+[//]: # (From the react-service template: change the template, not this copy.)
 
 # Observability
 
