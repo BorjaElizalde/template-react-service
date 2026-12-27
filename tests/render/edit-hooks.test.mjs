@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+  DASHED,
   FORMATTED,
   UNFORMATTED,
   git,
@@ -26,13 +27,20 @@ function afterAnEdit(hook, folder, file, content) {
   return readFileSync(join(folder, file), 'utf8');
 }
 
-for (const [name, file] of [
-  ['a TypeScript file', 'src/app/case.ts'],
-  ['a name that a shell splits or a pattern reads', 'src/app/[id] of $x.ts'],
+for (const [name, file, content, formatted] of [
+  ['a TypeScript file', 'src/app/case.ts', UNFORMATTED, FORMATTED],
+  ['a JSON file', 'case.json', '{"a":1}\n', '{ "a": 1 }\n'],
+  ['a name that starts with a dash', DASHED, UNFORMATTED, FORMATTED],
+  [
+    'a name that a shell splits or a pattern reads',
+    'src/app/[id] of $x.ts',
+    UNFORMATTED,
+    FORMATTED,
+  ],
 ]) {
   test(`the format hook formats a file the gate formats: ${name}`, () => {
     const hook = join(project, FORMAT_HOOK);
-    assert.equal(afterAnEdit(hook, project, file, UNFORMATTED), FORMATTED);
+    assert.equal(afterAnEdit(hook, project, file, content), formatted);
   });
 }
 

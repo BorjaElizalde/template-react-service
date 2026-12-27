@@ -5,6 +5,8 @@ import { test } from 'node:test';
 
 import {
   ANSWERS,
+  OWN_HOOK,
+  PARTS,
   ROOT,
   build,
   commit,
@@ -17,11 +19,7 @@ import {
   textFiles,
 } from './project.mjs';
 
-const OWN_HOOK =
-  '  - repo: local\n    hooks:\n      - id: no-forbidden-word\n        name: no forbidden word\n' +
-  '        entry: forbidden\n        language: pygrep\n        types: [ts]\n';
 const HOOKS = '.pre-commit-config.yaml';
-const PARTS = ['data-layer', 'design-system', 'observability', 'translations'];
 
 const out = newFolder('updates');
 const versions = join(out, 'versions');
@@ -51,7 +49,7 @@ function updateWithoutConflict(service, release, ...answers) {
 
 function assertHasParts(service, parts) {
   const ofTheTemplate = files(join(ROOT, 'template/.claude/rules'));
-  const dropped = PARTS.filter((part) => !parts.includes(part));
+  const dropped = Object.keys(PARTS).filter((part) => !parts.includes(part));
   assert.deepEqual(
     files(join(service, '.claude/rules')).filter((rule) => ofTheTemplate.includes(rule)),
     ofTheTemplate.filter((rule) => !dropped.includes(basename(rule, '.md'))),
@@ -94,7 +92,7 @@ test('an update that brings the parts question deletes the rules of the parts th
   const withoutParts = readFileSync(settings, 'utf8').replace(/^(_exclude|parts):\n( .*\n)+/gm, '');
   assert.doesNotMatch(withoutParts, /^[^#\n]*\bparts\b/m);
   writeFileSync(settings, withoutParts);
-  for (const part of PARTS) {
+  for (const part of Object.keys(PARTS)) {
     appendFileSync(join(versions, 'template/.claude/rules', `${part}.md`), '- An older rule\n');
   }
   commit(versions, 'v1.1');
@@ -103,9 +101,13 @@ test('an update that brings the parts question deletes the rules of the parts th
   commit(versions, 'v1.2');
   git(versions, 'tag', 'v1.2');
   const service = serviceAt('v1.1');
-  const [first, second] = PARTS;
-  updateWithoutConflict(service, 'v1.2', '--data', `parts=[${first}]`);
-  assertHasParts(service, [first]);
-  updateWithoutConflict(service, 'v1.2', '--data', `parts=[${second}]`);
-  assertHasParts(service, [second]);
+  // Each part has its own pair of answers, so that two parts swapped in copier.yaml show.
+  const [first, second, third] = Object.keys(PARTS);
+  for (const picked of [
+    [first, third],
+    [first, second],
+  ]) {
+    updateWithoutConflict(service, 'v1.2', '--data', `parts=[${picked}]`);
+    assertHasParts(service, picked);
+  }
 });

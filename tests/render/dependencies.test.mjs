@@ -25,10 +25,7 @@ const AUDIT_FAILED =
   ' version that package.json allows; else write a fixed version in package.json, in overrides' +
   ' for a package that only another one brings; else remove or replace the package that brings' +
   ' it. On a registry error or a timeout, run make vulnerabilities again.';
-const OTHER_LEGS = ['lint-check', 'typecheck', 'dead-code', 'placement', 'duplication', 'test'];
-
-// make takes each target that -o names as made, and runs no recipe for it.
-function auditOfTheGate(registry, { githubActions = '' } = {}) {
+function auditFrom(registry, { githubActions = '' } = {}) {
   const env = {
     ...process.env,
     npm_config_registry: registry,
@@ -36,20 +33,18 @@ function auditOfTheGate(registry, { githubActions = '' } = {}) {
     npm_config_cache: newFolder('npm-cache'),
     GITHUB_ACTIONS: githubActions,
   };
-  const legs = OTHER_LEGS.flatMap((leg) => ['-o', leg]);
-  const { ok, output } = outcome('make', ['-s', '-C', rendered('project'), ...legs, 'gate'], {
-    env,
-  });
+  const audit = ['-s', '-C', rendered('project'), 'vulnerabilities'];
+  const { ok, output } = outcome('make', audit, { env });
   return { ok, output, lines: output.split('\n') };
 }
 
 async function auditAgainst(t, answer, options) {
   const registry = await startStub('advisory-registry.mjs', answer);
   t.after(registry.stop);
-  return auditOfTheGate(registry.address, options);
+  return auditFrom(registry.address, options);
 }
 
-test('make gate fails on a dependency with a known vulnerability of moderate severity, and says what to do', async (t) => {
+test('make vulnerabilities fails on a dependency with a known vulnerability of moderate severity, and says what to do', async (t) => {
   const { ok, output, lines } = await auditAgainst(t, 'moderate');
   assert.ok(!ok, output);
   assert.ok(lines.includes('Severity: moderate'), output);
@@ -61,20 +56,20 @@ test('in GitHub Actions, the failure is an ::error:: workflow command', async (t
   assert.ok(lines.includes(`::error::${AUDIT_FAILED}`), output);
 });
 
-test('make gate passes a known vulnerability of low severity', async (t) => {
+test('make vulnerabilities passes a known vulnerability of low severity', async (t) => {
   const { ok, output, lines } = await auditAgainst(t, 'low');
   assert.ok(ok, output);
   assert.ok(lines.includes('1 low severity vulnerability'), output);
 });
 
-test('make gate fails when npm audit cannot reach the registry', () => {
-  const { ok, output, lines } = auditOfTheGate(UNREACHABLE);
+test('make vulnerabilities fails when npm audit cannot reach the registry', () => {
+  const { ok, output, lines } = auditFrom(UNREACHABLE);
   assert.ok(!ok, output);
   assert.ok(lines.includes(AUDIT_FAILED), output);
 });
 
 // npm alone waits 75 s or more on an address that never answers, and 300 s on this stub.
-test('make gate fails on a registry that never answers, after 10 s', async (t) => {
+test('make vulnerabilities fails on a registry that never answers, after 10 s', async (t) => {
   const start = Date.now();
   const { ok, output, lines } = await auditAgainst(t, 'silent');
   const seconds = (Date.now() - start) / 1000;

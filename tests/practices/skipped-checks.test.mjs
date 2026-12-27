@@ -146,6 +146,21 @@ cases(
     answers(editCall(MODULE, 'if (ready) start();', `${hint}\nif (ready) start();`), want),
 );
 
+// A pattern that backtracks takes seconds on this setting, and one that does not about a
+// millisecond, so the bound holds on a machine a hundred times slower.
+cases(
+  'a setting the hook reads within two seconds',
+  [['a long run of spaces after its colon', `/* eslint no-console:${' '.repeat(100_000)}x */`]],
+  (setting) => {
+    const edit = writeCall(MODULE, `${setting}\n${LOG}\n`, `${LOG}\n`);
+    answers(edit, STOP);
+    const started = performance.now();
+    answer(edit);
+    const took = performance.now() - started;
+    assert.ok(took < 2000, `${Math.round(took)} ms`);
+  },
+);
+
 cases(
   'a duplication marker',
   [

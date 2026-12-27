@@ -53,6 +53,14 @@ test('a new project passes make gate, which leaves no file that git shows', () =
   assert.equal(git(project, 'status', '--porcelain'), '');
 });
 
+// setup.mjs installs the project, so only this dry run shows that make gate does. make -W takes the
+// file it names as changed.
+test('make gate installs the dependencies and audits them', () => {
+  const recipes = run('make', ['-n', '-C', project, '-W', 'package-lock.json', 'gate']);
+  assert.ok(recipes.split('\n').includes('npm ci'), recipes);
+  assert.ok(recipes.includes('npm audit --audit-level=moderate'), recipes);
+});
+
 // The registry out of reach stands for any input outside the commit, such as today's advisories,
 // which the audit alone reads. make -o takes the target it names as made, and runs no recipe.
 test('a grown project passes every leg of make gate but the audit, with the registry out of reach', () => {
@@ -77,6 +85,9 @@ test('a grown project passes every leg of make gate but the audit, with the regi
   });
   // The template's tests check its own files, with the versions of the tools it seeds.
   appendFileSync(join(grown, 'vitest.base.ts'), `export const loose: any=1\n${twice(10)}`);
+  appendFileSync(join(grown, 'eslint-rules/react-service.js'), 'const unused=1;\n');
+  const settings = readFileSync(join(grown, '.jscpd.json'), 'utf8');
+  writeFiles(grown, { '.jscpd.json': JSON.stringify(JSON.parse(settings)) });
 
   const offline = { ...process.env, npm_config_registry: 'http://127.0.0.1:9/' };
   const gate = ['-s', '-C', grown, '-o', 'vulnerabilities', 'gate'];

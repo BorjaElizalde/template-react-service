@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import {
   ANSWERS,
+  PARTS,
   ROOT,
   component,
   copier,
@@ -29,13 +30,6 @@ const TEMPLATE_BASES = [
   'vitest.base.ts',
 ];
 const RULES = '.claude/rules';
-// Each part that copier.yaml asks about, with what only its rule file names.
-const PARTS = {
-  'data-layer': /TanStack|queryOptions|cacheTiers/,
-  'design-system': /Tailwind|design token|<Heading/,
-  observability: /Sentry/,
-  translations: /messages catalog|formatters/,
-};
 const FIRST_COPY = 'A first copy into a repository with files';
 
 const agentic = rendered('agentic');

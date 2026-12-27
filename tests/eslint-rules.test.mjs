@@ -133,6 +133,7 @@ tester.run('design-tokens', reactService.rules['design-tokens'], {
 tester.run('no-barrel-files', reactService.rules['no-barrel-files'], {
   valid: [
     at('src/shared/config/index.ts', `export const config = { API_URL: 'x' };`),
+    at('src/features/x/index.ts', `export const a = 1;\nexport { b } from './b';`),
     at('src/features/x/exports.ts', `export * from './a';`),
   ],
   invalid: [

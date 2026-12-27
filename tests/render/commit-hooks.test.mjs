@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import {
   FORMATTED,
+  OWN_HOOK,
   UNFORMATTED,
   git,
   newFolder,
@@ -28,9 +29,6 @@ const KEY_BODY = randomBytes(900)
   .replace(/(.{64})/g, '$1\n');
 const PRIVATE_KEY = `-----BEGIN RSA PRIVATE KEY-----\n${KEY_BODY}\n-----END RSA PRIVATE KEY-----\n`;
 const LEAKED = `export const TOKEN = '${TOKEN}';\n`;
-const OWN_HOOK =
-  '  - repo: local\n    hooks:\n      - id: no-forbidden-word\n        name: no forbidden word\n' +
-  '        entry: forbidden\n        language: pygrep\n        types: [ts]\n';
 
 const project = projectCopy('commit-hooks');
 const hook = join(project, '.git/hooks/pre-commit');

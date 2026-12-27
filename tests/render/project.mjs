@@ -19,6 +19,18 @@ export const ANSWERS = '.copier-answers.react-service.yaml';
 // The target of the install that make gate runs first.
 export const INSTALLED = 'node_modules/.package-lock.json';
 
+// Each part that copier.yaml asks about, with what only its rule file names.
+export const PARTS = {
+  'data-layer': /TanStack|queryOptions|cacheTiers/,
+  'design-system': /Tailwind|design token|<Heading/,
+  observability: /Sentry/,
+  translations: /messages catalog|formatters/,
+};
+// A commit hook that a project adds after the template's.
+export const OWN_HOOK =
+  '  - repo: local\n    hooks:\n      - id: no-forbidden-word\n        name: no forbidden word\n' +
+  '        entry: forbidden\n        language: pygrep\n        types: [ts]\n';
+
 export const APP = {
   'index.html':
     '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n' +
