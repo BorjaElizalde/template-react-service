@@ -51,7 +51,7 @@ test('the shipped Release checks run make e2e on the PR into staging, in no job 
 });
 
 // This repository's Gate runs the shipped action, so in GitHub Actions this test runs under its
-// make gate. Skipped elsewhere, where no job gives a token. Tried a token that the render test sets
+// make gate. Skipped elsewhere, where no job gives a token. Tried a token that a render test sets
 // for a project's make gate, but only a run of the action shows that the action gives one.
 test(
   "in GitHub Actions, the tests make gate runs read the job's token from NODE_AUTH_TOKEN",

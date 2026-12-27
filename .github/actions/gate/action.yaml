@@ -1,7 +1,12 @@
 name: Gate
-description: Install uv, which the tests need to render projects, then run the Gate action that every project gets.
+description: Install uv, which the tests need to render projects, and restore the commit hooks they build, then run the Gate action that every project gets.
 runs:
   using: composite
   steps:
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+    # The first commit that the tests make builds gitleaks, which takes up to a minute.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ runner.os }}-${{ hashFiles('template/pre-commit.base.yaml') }}
     - uses: ./template/.github/actions/gate
