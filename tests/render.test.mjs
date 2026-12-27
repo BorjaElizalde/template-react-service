@@ -484,9 +484,15 @@ async function checkACopyOfTheNewestRelease(t, out, agentic, versions, project) 
       assert.deepEqual(own, typeAndHelp(join(agentic, 'copier.yaml')));
     },
   );
-  await t.test('a new project gets its package name, and no file keeps a Jinja expression', () => {
-    const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
-    assert.equal(manifest.name, 'web-app');
+  await t.test(
+    "a new project's package.json is the template's plain JSON one, with the project's name",
+    () => {
+      const manifest = (folder) => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+      const seed = manifest(join(ROOT, 'template'));
+      assert.deepEqual(manifest(project), { ...seed, name: 'web-app' });
+    },
+  );
+  await t.test('no file of a new project keeps a Jinja expression', () => {
     const rendered = files(join(ROOT, 'template'))
       .filter((file) => file.endsWith('.jinja'))
       .map((file) => file.slice(0, -'.jinja'.length));
