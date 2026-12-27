@@ -16,6 +16,17 @@ import {
 } from './project.mjs';
 
 const WRONG = "export const count: number = 'three';\n";
+// Each module gives data from outside a type with no check of the data, which tsc must report.
+const UNCHECKED_DATA = {
+  'src/app/stored.ts':
+    'type User = { name: string };\n\n' +
+    'export function storedUser(text: string): User {\n' +
+    '  const user: User = JSON.parse(text);\n  return user;\n}\n',
+  'src/app/loaded.ts':
+    'type User = { name: string };\n\n' +
+    'export const loadUser = (url: string): Promise<User> =>\n' +
+    '  fetch(url).then((response) => response.json());\n',
+};
 // A program that another program may read: tsc --build asks it to be composite and to write its
 // declarations, which go where git ignores them.
 const COMPOSITE_TSCONFIG = {
@@ -58,6 +69,7 @@ test('make typecheck names each TypeScript file with an error, wherever it sits'
     'src/app/spied.ts': 'export const spied = () => expect(vi.fn()).toHaveBeenCalled();\n',
     // ES2023's toSorted needs Firefox 115, one version above Vite's default build target.
     'src/app/sorted.ts': 'export const sorted = [2, 1].toSorted();\n',
+    ...UNCHECKED_DATA,
   };
   const builtInsOfTheTarget =
     "export const last = [1, 2].at(-1);\nexport const own = Object.hasOwn({}, 'a');\n" +
@@ -77,10 +89,10 @@ test('make typecheck names each TypeScript file with an error, wherever it sits'
 });
 
 test('make typecheck names each file with an error under a tsconfig.json of references', () => {
-  const wrong = { 'src/app/count.ts': WRONG, 'tests/app/count.ts': WRONG };
+  const wrong = { 'src/app/count.ts': WRONG, 'tests/app/count.ts': WRONG, ...UNCHECKED_DATA };
   for (const layout of [SPLIT_TSCONFIG, COMPOSITE_TSCONFIG]) {
     const named = withTsconfig(project, { ...layout, ...wrong }, filesWithATypeError);
-    assert.deepEqual(named, Object.keys(wrong));
+    assert.deepEqual(named, Object.keys(wrong).sort());
   }
 });
 

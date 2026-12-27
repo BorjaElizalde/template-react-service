@@ -28,6 +28,7 @@ const TEMPLATE_BASES = [
   'tsconfig.base.json',
   'knip.base.js',
   'vitest.base.ts',
+  'types.base.d.ts',
 ];
 const RULES = '.claude/rules';
 const FIRST_COPY = 'A first copy into a repository with files';

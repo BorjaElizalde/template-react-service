@@ -120,6 +120,30 @@ const VIOLATIONS = {
     '@typescript-eslint/no-non-null-assertion',
     'export const idOf = (params: { id?: string }): string => params.id!;\n',
   ],
+  'src/app/received.ts': [
+    '@typescript-eslint/no-unsafe-assignment',
+    'type User = { name: string };\n\n' +
+      'export function receivedUser(event: MessageEvent): User {\n' +
+      '  const user: User = event.data;\n  return user;\n}\n',
+  ],
+  'src/app/message.ts': [
+    '@typescript-eslint/no-unsafe-return',
+    'export const messageOf = (event: MessageEvent): string => event.data;\n',
+  ],
+  'src/app/distance.ts': [
+    '@typescript-eslint/no-unsafe-argument',
+    'export const distanceIn = (event: MessageEvent): number => Math.abs(event.data);\n',
+  ],
+  'src/app/sender.ts': [
+    '@typescript-eslint/no-unsafe-member-access',
+    'export const senderOf = (event: MessageEvent): unknown => event.data.sender;\n',
+  ],
+  'src/app/failure.ts': [
+    '@typescript-eslint/use-unknown-in-catch-callback-variable',
+    'type Failure = { code: string };\n\n' +
+      'export const codeOf = (loading: Promise<string>): Promise<string> =>\n' +
+      '  loading.catch((failure: Failure) => failure.code);\n',
+  ],
   'src/app/tagged.ts': [
     'react-service/comment-discipline',
     '/**\n * Doubles.\n * @param value the value\n */\n' +
@@ -156,6 +180,12 @@ const CORRECT = {
     'export function canEdit(role: Role): boolean {\n  switch (role) {\n' +
     "    case 'viewer':\n      return false;\n    default:\n      return true;\n  }\n}\n",
   'src/app/selection.ts': 'export const selection = { id: null as string | null };\n',
+  'src/app/names.ts':
+    'const areNames = (value: unknown): value is string[] =>\n' +
+    "  Array.isArray(value) && value.every((name) => typeof name === 'string');\n\n" +
+    'export async function loadNames(url: string): Promise<string[]> {\n' +
+    '  const response = await fetch(url);\n  const body = await response.json();\n' +
+    '  return areNames(body) ? body : [];\n}\n',
   // A global that a .d.ts declares, and a value and a type that share a name.
   'src/globals.d.ts': 'declare const __APP_VERSION__: string;\n',
   'src/app/version.ts': 'export const version = __APP_VERSION__;\n',
@@ -275,7 +305,7 @@ const SCRIPTS = {
   'tools/build.cts': `${UNUSED}module.exports = { out: 'dist' };\n`,
   'scripts/own.mjs': `${UNUSED}console.log('own');\n`,
   'e2e/home.spec.ts': `${UNUSED}export const home = '/';\n`,
-  'tests/globalSetup.ts': `${UNUSED}export const port = process.env.PORT;\n`,
+  'tests/globalSetup.ts': `${UNUSED}export const inNode = typeof process === 'object';\n`,
   'src/legacy.js': `${UNUSED}export const legacy = (value) => value + 1;\n`,
   'src/app/types.mts': `${UNUSED}export type Id = string;\n`,
 };

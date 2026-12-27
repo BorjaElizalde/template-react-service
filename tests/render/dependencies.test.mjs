@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import {
   INSTALLED,
+  SPLIT_TSCONFIG,
   assertFails,
   assertMakes,
   newFolder,
@@ -15,6 +16,7 @@ import {
   run,
   twice,
   withFiles,
+  withTsconfig,
   writeFiles,
 } from './project.mjs';
 import { startStub } from './stub.mjs';
@@ -146,7 +148,7 @@ function install(consumer, variables) {
 test('the gate reads its settings with the lowest versions of their tools that package.json allows', () => {
   const project = projectCopy('lowest');
   const manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
-  const lowest = ['@eslint-react/eslint-plugin', 'jscpd'].map((name) => [
+  const lowest = ['@eslint-react/eslint-plugin', 'jscpd', 'knip'].map((name) => [
     name,
     manifest.devDependencies[name].replace(/^\^/, ''),
   ]);
@@ -163,4 +165,5 @@ test('the gate reads its settings with the lowest versions of their tools that p
   assertMakes(project, 'lint-check');
   withFiles(project, { 'src/app/copies.ts': twice(10) }, () => assertFails(project, 'duplication'));
   withFiles(project, { 'src/app/copies.ts': twice(9) }, () => assertMakes(project, 'duplication'));
+  withTsconfig(project, SPLIT_TSCONFIG, () => assertMakes(project, 'dead-code'));
 });
