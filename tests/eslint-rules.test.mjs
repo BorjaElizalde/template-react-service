@@ -121,6 +121,7 @@ tester.run('design-tokens', reactService.rules['design-tokens'], {
   ],
   invalid: [
     { code: `<div className='rounded-lg' />`, errors: BANNED },
+    { code: `<div className='text-sm' />`, errors: BANNED },
     { code: `<div className='text-blue-500' />`, errors: BANNED },
     { code: `<div className='bg-[#fff]' />`, errors: BANNED },
     { code: `<div className='hover:bg-white/20' />`, errors: BANNED },

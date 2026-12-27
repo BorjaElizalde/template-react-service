@@ -160,6 +160,7 @@ cases(
   [
     ['it.skip', STOP, "it.skip('adds an order', () => {});"],
     ['it.only', STOP, "it.only('adds an order', () => {});"],
+    ['it.todo', STOP, "it.todo('adds an order');"],
     ['describe.skip', STOP, "describe.skip('orders', () => {});"],
     [
       'it.skip with the reason on the lines above',
