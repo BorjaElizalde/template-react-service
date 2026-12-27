@@ -1,10 +1,6 @@
 # From the react-service template: change the template, not this copy.
 name: Gate
-description: Install the Node version package.json names, then run a make target, which installs the dependencies.
-inputs:
-  target:
-    description: The make target to run.
-    default: gate
+description: Install the Node version package.json names, then run make gate, which installs the dependencies.
 runs:
   using: composite
   steps:
@@ -14,7 +10,7 @@ runs:
         cache: npm
     # The job's token, in the one variable a project reads it from: its .npmrc as ${NODE_AUTH_TOKEN}
     # for a package from GitHub Packages, and its tests, as to pull a private image.
-    - run: make ${{ inputs.target }}
+    - run: make gate
       shell: bash
       env:
         NODE_AUTH_TOKEN: ${{ github.token }}
