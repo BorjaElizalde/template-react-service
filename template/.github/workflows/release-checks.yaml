@@ -15,11 +15,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+      - uses: ./.github/actions/gate
         with:
-          node-version-file: package.json
-          cache: npm
-      # The job's token, for the install and the specs, in the one variable a project reads it from.
-      - run: make e2e
-        env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
+          target: e2e
