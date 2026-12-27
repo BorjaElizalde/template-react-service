@@ -27,8 +27,8 @@ paths:
 - No Vitest test stubs the API. In a project with Playwright end-to-end specs, a spec may stub it,
   and only with `page.route`: `e2e/fixtures.ts` holds the routes that specs share, and a spec may
   add the routes its scenario needs in its own body
-- `make gate` runs the specs in `e2e/`, except in GitHub Actions. CI runs them once for each
-  release, on the PR into `staging`, so a green gate on a PR into `develop` says nothing about them
+- A green `make gate` says nothing about the specs in `e2e/`: `make e2e` runs them. CI runs them
+  only once for each release, on the PR into `staging`
 - Other worktrees may run their specs at the same time as yours, so `webServer` in
   `playwright.config.ts` sets no `reuseExistingServer`: a run could then test another worktree's
   app. Each worktree also needs a port of its own, since a run fails while another server has its

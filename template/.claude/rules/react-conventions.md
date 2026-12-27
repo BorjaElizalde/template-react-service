@@ -40,4 +40,9 @@ rules and in review: never approximate one with a lint rule that guesses.
 - Report through `logger.*` only: lint bans `console` outside `logger.ts`
 - No defensive code for a case that cannot happen: not for input a type or a schema already
   guarantees, nor for a value our own code never produces
-- `make gate` runs every check, and `make lint` fixes what ESLint and Prettier can fix
+- `make gate` runs every check but the end-to-end specs in `e2e/`, and `make lint` fixes what
+  ESLint and Prettier can fix
+- `make e2e` runs the specs. In a project that has them, run it once `develop` is merged into
+  your branch, just before you mark its PR ready. When a spec fails, leave the PR a draft, fix
+  the fault and start `/pull-request` again. When the spec fails on `develop` too, your task did
+  not cause it: name it in the PR's text, report it to the session that started yours, and go on

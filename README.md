@@ -178,16 +178,18 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **Vite**: the build's plugins go in a `vite.config.ts` of the project's own, after `react()`, as
   `@vitejs/plugin-react`'s README shows, and `make test` runs them too. That file imports neither
   `vitest.base.ts` nor `vitest.config.ts`.
-- **Playwright**: once the project has an `e2e/` folder, `make gate` runs its end-to-end specs,
-  except in GitHub Actions. CI runs them once for each release: the `Release checks` workflow runs
+- **Playwright**: `make gate` leaves out the end-to-end specs in `e2e/`, so that it stays quick.
+  `make e2e` runs them, and `make gate e2e` runs both. A session runs them once for each PR, just
+  before it marks the PR ready, and CI once for each release: the `Release checks` workflow runs
   `make e2e` on the PR from `develop` into `staging`, and `/release` stops when it fails. Delete a
-  `gate: e2e` line in the project's `Makefile`, since it would run them on each PR into `develop`
-  too. Add `@playwright/test` to `devDependencies`, and `@types/node` for the `process.env` that the
-  config reads the app's port from. Write a `playwright.config.ts` with `testDir: 'e2e'`: without
-  it, Playwright runs Vitest's tests in `tests/` too. The first run for each Playwright version
-  downloads its browsers, about 500 MB. On Linux, run `npx playwright install-deps` once, for the
-  system libraries the browsers need. The `.gitignore` lists `test-results/` and
-  `playwright-report/`: add both to one that an older release wrote.
+  `gate: e2e` line in the project's `Makefile`, since it would put the specs back in the gate.
+
+  To have specs, add `@playwright/test` to `devDependencies`, and `@types/node` for the
+  `process.env` that the config reads the app's port from. Write a `playwright.config.ts` with
+  `testDir: 'e2e'`: without it, Playwright runs Vitest's tests in `tests/` too. The first run for
+  each Playwright version downloads its browsers, about 500 MB. On Linux, run
+  `npx playwright install-deps` once, for the system libraries the browsers need. The `.gitignore`
+  lists `test-results/` and `playwright-report/`: add both to one that an older release wrote.
 
   A project that already runs its specs in a workflow of its own keeps one of the two, or they run
   twice for each release. When `make e2e` is all they need in CI, delete the project's. When they
