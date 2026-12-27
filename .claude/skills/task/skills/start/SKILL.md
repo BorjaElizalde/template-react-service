@@ -22,9 +22,12 @@ The same steps start a new task and pick up an existing one.
 
    The type names a new branch only: an issue that has a branch keeps it, and its mode. To talk
    an execution task through, the owner uses its PR.
-3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type>`, with `--chrome` after the
-   type, at each start and resume, when the task's work needs a browser; a running session gets it
-   only at its next resume. Its session then works in Claude in Chrome only on the sites that a
+3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type> --model <model>` at each
+   start and resume, with your own model ID, as your system prompt names it, for `<model>`. The
+   task's session and its agents then run on your model. Without `--model`, the session takes the
+   model of the owner's user settings, which can stop at a limit that yours has not reached. Add
+   `--chrome` when the task's work needs a browser; a running session gets it only at its next
+   resume. Its session then works in Claude in Chrome only on the sites that a
    `ClaudeInChromeDomain(<host>)` rule allows. On a refusal, tell the owner why, and start nothing
    in its place. A session that was already running gets no prompt: send it what changed with
    SendMessage.
@@ -86,6 +89,10 @@ No agent starts an issue that is blocked or parked. GitHub holds both facts:
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" park <n> "<reason>"`, which posts the comment,
   then adds the label, which it creates where it does not exist yet. Release it with
   `gh issue edit <n> -R BorjaElizalde/template-react-service --remove-label backlog`.
+
+Both also put a task in progress on hold. Use a "blocked by" link when the owner decides that a
+finished PR must merge after another task. `/task:status` then shows the task as on hold, and its
+session leaves the PR as it is. The hold ends with the link's blocker or with the label.
 
 ## Plan a backlog
 
