@@ -33,6 +33,8 @@ paths:
   port. The config reads the port from a file that each worktree has, or takes the one that Vite
   picks: `wait: { stdout: /localhost:(?<app_port>\d+)/ }` in `webServer` reads that port, and
   `baseURL` takes it from `process.env.APP_PORT`
+- When a spec fails on a release, `gh run view <run id> --log` shows what the page held, in the step
+  `Print the error-context.md of each failed spec`. `--log-failed` leaves that step out
 - A fixture holds only what the scenario needs. Use the seed data: do not invent a value that
   looks real only to keep an assertion
 - Find an element by its role or its label, as a user does, never by a test ID

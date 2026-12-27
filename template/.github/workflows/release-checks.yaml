@@ -18,3 +18,7 @@ jobs:
       - uses: ./.github/actions/gate
         with:
           target: e2e
+      # Playwright's log lacks the page, and the errors too when the job hits its time limit.
+      - name: Print the error-context.md of each failed spec
+        if: ${{ !success() && hashFiles('test-results/*/error-context.md') }}
+        run: tail -v -n +1 test-results/*/error-context.md
