@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, chmodSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -44,6 +44,9 @@ const FOCUSED =
   '    expect(double(0)).toBe(1);\n  });\n});\n';
 const LINT_AND_TYPE_ERRORS = "export const local: number = 'text';\nconsole.log(local);\n";
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
+const PLAYWRIGHT = 'node_modules/.bin/playwright';
+// Stands in for Playwright, which a new project lacks: prints its arguments and fails the specs.
+const FAILING_SPECS = '#!/bin/sh\necho "playwright $*"\n[ "$1" != test ]\n';
 const OWN_TARGET = 'own: ## Check what only this project checks.\n\t@echo own ran\n\ngate: own\n';
 
 const project = projectCopy('gate');
@@ -71,6 +74,8 @@ test('a grown project passes every leg of make gate but the audit, with the regi
   // knip fails a module that nothing imports, and the base bans a relative import: a document
   // stands for the dash at the root.
   writeFiles(grown, { ...modulesOfEachName(), '-dash.md': '# Dash\n' });
+  // The gate leaves this folder to make e2e, which fails here for want of Playwright.
+  writeFiles(grown, { 'e2e/README.md': '# Specs\n' });
   // Files that git holds and ESLint does not lint, on which it warns when it is given them.
   const unlinted = { 'src/assets/logo.png': PNG_SIGNATURE, 'dist/held.js': UNUSED };
   writeFiles(grown, unlinted);
@@ -158,14 +163,32 @@ test('make test covers each kind of code in src/, and parses no other file there
   );
 });
 
-test('a project with no tests/ passes make test, which says it skipped Vitest', () => {
+test('a project with no tests/ and no e2e/ passes make test and make e2e, which say what they skipped', () => {
   const tests = join(project, 'tests');
   renameSync(tests, `${tests}-away`);
-  const { ok, output } = make(project, 'test');
+  const { ok, output } = make(project, 'test', 'e2e');
   renameSync(`${tests}-away`, tests);
   assert.ok(ok, output);
   assert.ok(output.includes('vitest skipped'), output);
+  assert.ok(output.includes('playwright skipped'), output);
 });
+
+test('make e2e installs the browsers, runs the specs and fails with them', () => {
+  const sources = { 'e2e/home.spec.ts': FORMATTED, [PLAYWRIGHT]: FAILING_SPECS };
+  withFiles(project, sources, () => {
+    chmodSync(join(project, PLAYWRIGHT), 0o755);
+    const specs = 'playwright test --forbid-only';
+    assert.deepEqual(commandsOfE2e(''), ['playwright install', specs]);
+    assert.deepEqual(commandsOfE2e('true'), ['playwright install --with-deps', specs]);
+  });
+});
+
+function commandsOfE2e(githubActions) {
+  const env = { ...process.env, GITHUB_ACTIONS: githubActions };
+  const { ok, output } = outcome('make', ['-s', '-C', project, 'e2e'], { env });
+  assert.ok(!ok, `make e2e passed\n${output}`);
+  return output.split('\n').filter((line) => line.startsWith('playwright '));
+}
 
 test("a new project's vitest.config.ts gives the settings of vitest.base.ts, and none of its own", async () => {
   const [config, base] = await Promise.all(
@@ -235,7 +258,7 @@ test('make duplication fails on a copy in a file of each name, and names it', ()
   assert.deepEqual(unnamed, []);
 });
 
-// A gate run leaves node_modules/ and coverage/, and a build leaves dist/.
+// A gate run leaves node_modules/ and coverage/, a build dist/, and Playwright its two folders.
 test('git ignores .env files and what the tools leave, but tracks .env.example', () => {
   const ignored = [
     '.env',
@@ -243,6 +266,8 @@ test('git ignores .env files and what the tools leave, but tracks .env.example',
     'node_modules/react/index.js',
     'coverage/index.html',
     'dist/index.html',
+    'test-results/.last-run.json',
+    'playwright-report/index.html',
   ];
   const { output } = outcome('git', ['-C', project, 'check-ignore', ...ignored, '.env.example']);
   assert.deepEqual(output.trim().split('\n'), ignored);
