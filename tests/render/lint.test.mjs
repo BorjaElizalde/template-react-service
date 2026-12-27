@@ -89,6 +89,37 @@ const VIOLATIONS = {
     '@typescript-eslint/no-explicit-any',
     'export const loose = (value: any): unknown => value;\n',
   ],
+  'src/app/role.ts': [
+    '@typescript-eslint/switch-exhaustiveness-check',
+    "type Role = 'admin' | 'editor' | 'viewer';\n\n" +
+      'export function roleLabel(role: Role) {\n  switch (role) {\n' +
+      "    case 'admin':\n      return 'Admin';\n    case 'editor':\n      return 'Editor';\n" +
+      '  }\n}\n',
+  ],
+  'src/app/plan.ts': [
+    '@typescript-eslint/switch-exhaustiveness-check',
+    "type Plan = 'free' | 'paid';\n\n" +
+      'export function planLabel(plan: Plan) {\n  switch (plan) {\n' +
+      "    case 'free':\n      return 'Free';\n    // no default\n  }\n}\n",
+  ],
+  'src/app/initials.ts': [
+    '@typescript-eslint/no-deprecated',
+    'export const initials = (name: string): string => name.substr(0, 2);\n',
+  ],
+  'src/app/user.ts': [
+    '@typescript-eslint/no-unsafe-type-assertion',
+    'type User = { name: string };\n\n' +
+      'export const userOf = (id: number): User => id as unknown as User;\n',
+  ],
+  'src/app/author.ts': [
+    '@typescript-eslint/consistent-type-assertions',
+    'type Author = { name: string };\n\n' +
+      "export const author = { name: 'Ada', nmae: 'Ada' } as Author;\n",
+  ],
+  'src/app/params.ts': [
+    '@typescript-eslint/no-non-null-assertion',
+    'export const idOf = (params: { id?: string }): string => params.id!;\n',
+  ],
   'src/app/tagged.ts': [
     'react-service/comment-discipline',
     '/**\n * Doubles.\n * @param value the value\n */\n' +
@@ -115,11 +146,16 @@ const VIOLATIONS = {
 };
 // Correct code that ESLint must pass.
 const CORRECT = {
-  // Lines that look like what a ban of eslint.base.js names.
+  // Lines that look like what a rule of eslint.base.js reports.
   'src/app/context.ts':
     "import * as React from 'react';\n\nexport const Context = React.createContext(0);\n",
   'src/app/digits.ts':
     "export const digits = new Intl.NumberFormat(undefined, { numberingSystem: 'ar' });\n",
+  'src/app/access.ts':
+    "type Role = 'admin' | 'editor' | 'viewer';\n\n" +
+    'export function canEdit(role: Role): boolean {\n  switch (role) {\n' +
+    "    case 'viewer':\n      return false;\n    default:\n      return true;\n  }\n}\n",
+  'src/app/selection.ts': 'export const selection = { id: null as string | null };\n',
   // A global that a .d.ts declares, and a value and a type that share a name.
   'src/globals.d.ts': 'declare const __APP_VERSION__: string;\n',
   'src/app/version.ts': 'export const version = __APP_VERSION__;\n',
