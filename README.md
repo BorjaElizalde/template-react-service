@@ -179,7 +179,7 @@ under a name the template doesn't use is the project's, and an update keeps it.
   `vitest.base.ts` nor `vitest.config.ts`.
 - **Playwright**: `make gate` leaves out the end-to-end specs in `e2e/`, so that it stays quick.
   `make e2e` runs them, and `make gate e2e` runs both. A session runs them once for each PR, just
-  before it marks the PR ready, and CI once for each release: the `Release checks` workflow runs
+  before it opens the PR, and CI once for each release: the `Release checks` workflow runs
   `make e2e` on the PR from `develop` into `staging`, and `/release` stops when it fails. Delete a
   `gate: e2e` line in the project's `Makefile`, since it would put the specs back in the gate.
 
@@ -239,7 +239,7 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
 - **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
   `.claude/rules/`. The main session and each task session load them. A step of the project's own
-  in the task flow, such as one more reviewer, is an agent and a rule without `paths:` that tells a
+  in the task flow, such as a reviewer, is an agent and a rule without `paths:` that tells a
   task session when to run it.
 - **`CLAUDE.md`**: the project's. The template writes none.
 - **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks

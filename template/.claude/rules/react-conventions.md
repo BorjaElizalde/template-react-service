@@ -43,7 +43,8 @@ rules and in review: never approximate one with a lint rule that guesses.
 - `make gate` runs every check but the end-to-end specs in `e2e/`, and `make lint` fixes what
   ESLint and Prettier can fix
 - `make e2e` runs the specs, and CI runs them only on the PR into `staging`. In a project that
-  has them, run it once `develop` is merged into your branch, just before you mark its PR ready.
-  When a spec fails, leave the PR a draft, fix the fault and start `/pull-request` again. When
-  the spec fails on `develop` too, your task did not cause it: name it in the PR's text, report
-  it to the session that started yours, and go on
+  has them, run it once for each PR into `develop`: during `/pull-request`, after you merge
+  `develop` into your branch and before you open the PR. When a spec fails, do not open the PR:
+  fix the fault and start `/pull-request` again. When the spec fails on `develop` too, your task
+  did not cause it: name it in the PR's text, report it to the session that started yours, and go
+  on
