@@ -1,5 +1,5 @@
 # From the react-service template: change the template, not this copy.
-# The gate, included by the project's Makefile: /gate and CI run make gate.
+# The gate, included by the project's Makefile: CI runs make gate, and /gate skips its target test.
 # The include is here, not in the project's Makefile, which an update never changes.
 # A clone runs nothing extra for its setup. Each setup step it needs, such as the commit hooks, is
 # a prerequisite of the target that runs when the need arises, here claude, so nobody has to
@@ -125,6 +125,6 @@ vulnerabilities: package-lock.json ## Fail on a dependency with a known vulnerab
 	  "that only another one brings; else remove or replace the package that brings it. On a" \
 	  "registry error or a timeout, run make vulnerabilities again."; exit 1; }
 
-# No e2e: a task passes the gate several times, and runs the specs once, before its PR is ready.
+# No e2e: a task passes the gate several times, and runs the specs once, before it opens its PR.
 gate: lint-check typecheck dead-code placement duplication test vulnerabilities ## Run every check but the end-to-end specs.
 	@echo "All gate checks passed!"
