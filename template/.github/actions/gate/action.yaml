@@ -11,7 +11,8 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version-file: package.json
-        cache: npm
+        # Restoring and saving npm's cache takes longer than downloading the packages again.
+        package-manager-cache: false
     # The job's token, in the one variable a project reads it from: its .npmrc as ${NODE_AUTH_TOKEN}
     # for a package from GitHub Packages, and its tests, as to pull a private image.
     - run: make ${{ inputs.target }}
