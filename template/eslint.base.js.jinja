@@ -144,6 +144,12 @@ export default [
         'error',
         { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
       ],
+      // react-service/skipped-checks reads the other directives of TypeScript, with their reasons.
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        { 'ts-ignore': true, 'ts-expect-error': false, 'ts-nocheck': false },
+      ],
+      'react-service/skipped-checks': 'error',
     },
   },
   // tsc reports an undefined or a redeclared name, and reads the names a .d.ts declares, which

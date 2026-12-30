@@ -22,7 +22,13 @@ TOP="$(git -C "$FILE_DIR" rev-parse --show-toplevel)"
 REL="$(git -C "$FILE_DIR" rev-parse --show-prefix)$(basename "$FILE_PATH")"
 make -s -C "$TOP" formatted-files 2>/dev/null | grep -qzxF -- "$REL" || exit 0
 
-for checkout in "$PROJECT_DIR" "$(bash "$HOOK_DIR/main-checkout.sh" "$PROJECT_DIR")"; do
+# A new worktree has no node_modules until its first make gate, so the main checkout's prettier
+# formats there.
+# git lists a submodule's git data folder as its first worktree; that folder records the checkout
+# in core.worktree, which --show-toplevel reads there. A repository's .git records none.
+MAIN_CHECKOUT="$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null ||
+  git -C "$PROJECT_DIR" worktree list --porcelain | sed -n '1s/^worktree //p')"
+for checkout in "$PROJECT_DIR" "$MAIN_CHECKOUT"; do
   PRETTIER="$checkout/node_modules/.bin/prettier"
   [ -x "$PRETTIER" ] || continue
   # From the file's own checkout, whose .prettierignore names what the gate leaves as written.

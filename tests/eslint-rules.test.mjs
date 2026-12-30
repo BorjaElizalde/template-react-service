@@ -155,3 +155,69 @@ tester.run('no-barrel-files', reactService.rules['no-barrel-files'], {
     },
   ],
 });
+
+const REASON =
+  'The banner prints before the logger loads. Tried the logger, but it reads the config.';
+const LOG = "console.log('ready');";
+const skipped = (...lines) => ({ code: lines.join('\n') });
+const refused = (messageId, line, ...lines) => ({
+  ...skipped(...lines),
+  errors: [{ messageId, line }],
+});
+
+tester.run('skipped-checks', reactService.rules['skipped-checks'], {
+  valid: [
+    skipped(`// eslint-disable-next-line no-console -- ${REASON}`, LOG),
+    skipped(`/* eslint no-console: "off" -- ${REASON} */`, LOG),
+    skipped(`// @ts-expect-error ${REASON}`, LOG),
+    skipped(`/* ${REASON}`, '   @ts-expect-error */', LOG),
+    skipped(`/* v8 ignore next -- ${REASON} */`, LOG),
+    skipped(`// jscpd:ignore-start ${REASON}`, LOG),
+    skipped(
+      '// The banner prints before the logger loads.',
+      '// Tried the logger, but it reads the config.',
+      `// @ts-expect-error ${REASON}`,
+      '// prettier-ignore',
+      LOG,
+    ),
+    skipped(
+      '/*',
+      ' * The matrix reads as rows.',
+      ' * Tried a list, but it hides them.',
+      ' */',
+      '// prettier-ignore',
+      LOG,
+    ),
+    skipped('<main>', `  {/* ${REASON} */}`, '  {/* prettier-ignore */}', '  <p />', '</main>'),
+    skipped(LOG, '/* eslint-enable no-console */', '/* v8 ignore stop */', '// jscpd:ignore-end'),
+    skipped('// eslint needs the parser option for this file', LOG),
+    skipped('<main>', '  // eslint-disable-next-line', '</main>'),
+    skipped("const generated = '/* eslint-disable */';"),
+  ],
+  invalid: [
+    refused('unreasoned', 1, '// eslint-disable-next-line no-console', LOG),
+    refused('unreasoned', 1, `${LOG} // eslint-disable-line no-console`),
+    refused('unreasoned', 1, '/* eslint no-console: "off" */', LOG),
+    refused('unreasoned', 1, '// @ts-expect-error', LOG),
+    refused('unreasoned', 1, '// @ts-nocheck', LOG),
+    refused('unreasoned', 1, '/* v8 ignore start */', LOG),
+    refused('unreasoned', 1, '// jscpd:ignore-start', LOG),
+    refused('unreasoned', 1, '// @ts-expect-error The types are wrong. Tried a guard.', LOG),
+    refused('unreasoned', 1, '// @ts-expect-error', '// Tried a guard, but it is slow.', LOG),
+    refused('unreasoned', 2, `// @ts-expect-error ${REASON}`, '// prettier-ignore', LOG),
+    refused('unreasoned', 3, `// ${REASON}`, LOG, '// prettier-ignore', LOG),
+    refused(
+      'unreasoned',
+      3,
+      '<main>',
+      `  <p>{/* ${REASON} */}</p>`,
+      '  {/* prettier-ignore */}',
+      '  <p />',
+      '</main>',
+    ),
+    refused('unnamed', 1, `// eslint-disable-next-line -- ${REASON}`, LOG),
+    // The directive switches off the rule that judges it.
+    refused('unnamed', 1, '/* eslint-disable */', LOG),
+    refused('unreasoned', 1, '/* eslint-disable rule-to-test/skipped-checks */', LOG),
+  ],
+});

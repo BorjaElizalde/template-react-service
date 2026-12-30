@@ -4,9 +4,8 @@ template file works inside goes in that file's header comment. -->
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a React
 service. Each release bundles the Claude Code harness of `template-agentic` and adds the React
-layer: the React and TypeScript rules and practice checks, a Prettier format hook, `make gate`,
-which CI runs, commit hooks, and the ESLint, TypeScript, Prettier, knip and jscpd settings every
-React service shares.
+layer: the React and TypeScript rules, a Prettier format hook, `make gate`, which CI runs, commit
+hooks, and the ESLint, TypeScript, Prettier, knip and jscpd settings every React service shares.
 
 ## Set up the machine
 
@@ -76,7 +75,7 @@ The template brings the checks, not the app. The checks expect a Vite app with i
 its tests in `tests/` and its Playwright specs, if it has any, in `e2e/`: `src/app/` and
 `src/main.tsx` start the app, `src/features/` holds the features, and `src/shared/` holds what two
 or more of them use. The first install of the dependencies writes `package-lock.json`, whether
-`make gate`, a commit or a Claude session runs it: commit it.
+`make gate` or a commit runs it: commit it.
 
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
 `package.json`, `tsconfig.json`, `eslint.config.js`, `knip.js`, `vitest.config.ts`, `.gitignore`,
