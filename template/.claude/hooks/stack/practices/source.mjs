@@ -9,7 +9,7 @@ const CHECKOUT = new URL('../../../..', import.meta.url);
 
 // The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
 // so a checkout with no node_modules still checks every other file.
-export let ts;
+let ts;
 
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
@@ -151,41 +151,15 @@ export function isPlain(found) {
   return /^[a-z0-9]/i.test(found.body) && !isDirective(found);
 }
 
-// The comment that shares the line with code, where a short reason goes.
-export function commentOn(comments, at) {
-  const [found] = commentsOnLine(comments, at);
-  return found ? found.body : '';
-}
-
-export function commentsOnLine(comments, at) {
-  return lookup(ON_LINE, comments, commentsOnEachLine).get(at) ?? [];
-}
-
 // The words of the comment lines directly above a line, where a reason goes that does not fit on
-// it. The walk passes over a directive, whose words are for its tool.
+// it. The walk passes over a directive, whose words are for its tool. The checks ask about many
+// lines of one file, so the words above each line are built once.
 export function commentsAbove(comments, at) {
-  return lookup(WORDS_ABOVE, comments, wordsAboveEachLine).get(at) ?? '';
+  if (!WORDS_ABOVE.has(comments)) WORDS_ABOVE.set(comments, wordsAboveEachLine(comments));
+  return WORDS_ABOVE.get(comments).get(at) ?? '';
 }
 
-// The checks ask about many lines of one file, so each lookup of its comments is built once.
-const ON_LINE = new WeakMap();
 const WORDS_ABOVE = new WeakMap();
-
-function lookup(built, comments, build) {
-  if (!built.has(comments)) built.set(comments, build(comments));
-  return built.get(comments);
-}
-
-function commentsOnEachLine(comments) {
-  const lines = new Map();
-  for (const each of comments) {
-    for (let line = each.start; line <= each.end; line += 1) {
-      if (!lines.has(line)) lines.set(line, []);
-      lines.get(line).push(each);
-    }
-  }
-  return lines;
-}
 
 // Nothing but a brace comes before a comment that stands alone, so no two of them end on one line.
 // Taken from the top down, the words above the line after one are the words above it, then its
@@ -202,8 +176,4 @@ function wordsAboveEachLine(comments) {
     }
   }
   return above;
-}
-
-export function lineOf(file, node) {
-  return file.getLineAndCharacterOfPosition(node.getStart(file)).line;
 }
