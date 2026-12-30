@@ -7,8 +7,7 @@ import {
   prettierIgnores,
 } from './directives.mjs';
 import { REASON_STEPS, reasonForm, short, stop } from './practice.mjs';
-import { skippedTests } from './skipped-tests.mjs';
-import { commentOn, commentsAbove, commentsOnLine, lineOf } from './source.mjs';
+import { commentsAbove } from './source.mjs';
 
 const STOPPED =
   'Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a' +
@@ -24,8 +23,6 @@ const DISABLES = /^eslint-disable(-next-line|-line)?$/;
 const SEVERE = new Set(['error', 2]);
 const IGNORE_NOTE =
   '  (TypeScript reports an @ts-expect-error that hides no error, and never an @ts-ignore)';
-const TEST_SKIP_REASON =
-  '<the outside condition that makes this test impossible here, and the Tried sentences>';
 
 // A check that a file skips: its kind, which the same directive for the same rule shares, the line
 // of its directive, whether its reason is in the form, and the form a stop shows for it.
@@ -78,7 +75,6 @@ function skipsOf(source) {
     ...prettierSkips(source),
     ...coverageSkips(source),
     ...jscpdSkips(source),
-    ...testSkips(source),
   ];
 }
 
@@ -220,9 +216,7 @@ function* coverageSkips({ file, comments }) {
 // A `start` in a comment reads its reason in the rest of that comment, as the other hints do. One
 // in a string or in code can have its reason only on the comment lines above.
 function startSkip([, tool], hintAt, at, comments) {
-  const found = commentsOnLine(comments, at).find(
-    (each) => each.pos <= hintAt && hintAt < each.pos + each.text.length,
-  );
+  const found = comments.find((each) => each.pos <= hintAt && hintAt < each.pos + each.text.length);
   if (found === undefined) {
     return skip(
       'ignore start',
@@ -247,31 +241,6 @@ function* jscpdSkips({ comments }) {
     const at = lineAt(found, found.text.indexOf('jscpd:ignore-start'));
     yield skip('jscpd:ignore-start', at, reasoned(words, comments, found.start), form);
   }
-}
-
-// A test skip's reason is in the description where its tool reads one, or in a comment on its line
-// or the comment lines above it. Its kind is the unit its runner resolves to and the skip's name,
-// so that a test's new title, a longer chain, or another name for its runner keeps an old skip old.
-function* testSkips({ file, comments }) {
-  for (const found of skippedTests(file)) {
-    const at = lineOf(file, found.at);
-    const inForm =
-      reasonForm(found.description?.text ?? '') ||
-      reasonForm(`${commentOn(comments, at)}\n${commentsAbove(comments, at)}`);
-    yield skip(found.kind, at, inForm, testSkipForm(found.description));
-  }
-}
-
-// The reason in the description, in the call or the annotation that holds it, or on the comment
-// lines above.
-function testSkipForm(told) {
-  const above = 'on the comment lines above it';
-  if (told === null) return `${TEST_SKIP_REASON} ${above}`;
-  const written =
-    told.callee === undefined
-      ? `{ type: '${told.type}', description: '${TEST_SKIP_REASON}' }`
-      : `${told.callee}(<condition>, '${TEST_SKIP_REASON}')`;
-  return `${written}, or that reason ${above}`;
 }
 
 // The reason is in the form in the directive's own words, or on the comment lines above it.

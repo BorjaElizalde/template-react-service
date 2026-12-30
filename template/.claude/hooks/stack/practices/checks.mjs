@@ -2,7 +2,6 @@
 import * as comments from './comments.mjs';
 import * as skippedChecks from './skipped-checks.mjs';
 import { parse, read } from './source.mjs';
-import * as testing from './testing.mjs';
 
 const SCRIPT = /\.([cm]?[jt]s|[jt]sx)$/;
 const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/;
@@ -17,7 +16,7 @@ export function* findings(edit) {
 }
 
 // A file that does not parse after the edit gets only the skipped-checks finding, since TypeScript
-// still reads the comments that hold its directives. To the other checks, a file that does not
+// still reads the comments that hold its directives. To the comment check, a file that does not
 // parse before the edit reads as empty.
 function* scriptFindings(edit) {
   const fresh = read(edit.rel, edit.new);
@@ -25,7 +24,6 @@ function* scriptFindings(edit) {
   yield* skippedChecks.check(edit, fresh, old);
   if (!fresh.parses) return;
   yield* comments.inSource(edit, fresh, old);
-  yield* testing.check(edit, fresh, old);
 }
 
 function* tsconfigFindings(edit) {
