@@ -91,7 +91,7 @@ test("in a worktree with no node_modules, the guard reads with the main checkout
 
 test('in a clone with no node_modules, the guard installs them to check a script, and not a Makefile', () => {
   const commented = '# The dev server.\ndev:\n\tvite\n';
-  assert.equal(decisionOnAWrite(clone, 'Makefile', commented), 'remind');
+  assert.equal(decisionOnAWrite(clone, 'Makefile', commented), 'none');
   assert.ok(!existsSync(join(clone, 'node_modules')));
   assert.equal(decisionOnAWrite(clone, 'src/app/skip.ts', SKIP), 'deny');
   assert.ok(existsSync(join(clone, 'node_modules/.package-lock.json')));
@@ -108,5 +108,5 @@ function decisionOnAWrite(checkout, file, content) {
   const env = { ...process.env, CLAUDE_PROJECT_DIR: checkout };
   const answer = run('sh', ['-c', guard], { input: JSON.stringify(write), env });
   if (!answer.trim()) return 'none';
-  return JSON.parse(answer).hookSpecificOutput.permissionDecision ?? 'remind';
+  return JSON.parse(answer).hookSpecificOutput.permissionDecision;
 }

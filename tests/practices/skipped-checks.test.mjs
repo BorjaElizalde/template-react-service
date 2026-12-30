@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   APP,
   MODULE,
-  REMIND,
   SILENT,
   STOP,
   TEST_FILE,
@@ -67,12 +66,12 @@ cases(
     ['eslint-enable, which skips nothing', SILENT, `${LOG}\n/* eslint-enable no-console */`],
     [
       'a line comment that starts with eslint, which ESLint reads as no directive',
-      REMIND,
+      SILENT,
       `// eslint needs the parser option for this file\n${LOG}`,
     ],
     [
       'eslint-disable in a doc comment, which ESLint does not read',
-      REMIND,
+      SILENT,
       `/** eslint-disable no-console */\n${LOG}`,
     ],
   ],
@@ -89,7 +88,7 @@ cases(
     ['@ts-ignore on the last line of a block comment', STOP, '/* typed later\n   @ts-ignore */'],
     [
       '@ts-expect-error on the last line of a block comment, after its reason',
-      REMIND,
+      SILENT,
       `/* ${REASON}\n   @ts-expect-error */`,
     ],
   ],
@@ -108,12 +107,12 @@ cases(
     ['prettier-ignore, no reason', STOP, '// prettier-ignore'],
     [
       'the reason on the lines above',
-      REMIND,
+      SILENT,
       `// The matrix reads as rows.\n// ${TRIED}\n// prettier-ignore`,
     ],
     [
       'another directive between the reason and it',
-      REMIND,
+      SILENT,
       `// The matrix reads as rows.\n// ${TRIED}\n// @ts-expect-error ${REASON}\n// prettier-ignore`,
     ],
   ],
@@ -204,7 +203,7 @@ cases(
     ],
     [
       'the reason in a JSX comment above',
-      REMIND,
+      SILENT,
       `<main>\n      {/* ${REASON} */}\n      {/* eslint-disable-next-line react/no-danger */}\n      <p />\n    </main>`,
     ],
     [

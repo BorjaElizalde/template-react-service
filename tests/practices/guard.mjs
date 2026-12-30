@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { findings } from '../../template/.claude/hooks/stack/practices/checks.mjs';
 
 export const STOP = 'stop';
-export const REMIND = 'remind';
 export const SILENT = 'silent';
 
 export const APP = 'src/features/orders/OrderList.tsx';
@@ -44,16 +43,12 @@ function editBetween(rel, before, after) {
 }
 
 export function answer(edit) {
-  const levels = new Set([...findings(edit)].map((finding) => finding.level));
-  if (levels.has(STOP)) return STOP;
-  return levels.has(REMIND) ? REMIND : SILENT;
+  const [finding] = findings(edit);
+  return finding?.level ?? SILENT;
 }
 
-// The text the guard answers with: the stops when there is one, else the reminds.
 export function says(edit) {
-  const found = [...findings(edit)];
-  const stops = found.filter((finding) => finding.level === STOP);
-  return (stops.length > 0 ? stops : found).map((finding) => finding.text).join('\n');
+  return [...findings(edit)].map((finding) => finding.text).join('\n');
 }
 
 export function answers(edit, want) {

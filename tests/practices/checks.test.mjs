@@ -13,8 +13,6 @@ cases(
       MODULE,
       'const rate = ( // @ts-ignore\n',
     ],
-    ['a script with no skip', SILENT, MODULE, 'const rate = ( // the provider pads it\n'],
-    ['a tsconfig', SILENT, 'tsconfig.json', '{\n  // The alias of the client.\n'],
   ],
   (want, rel, content) => answers(writeCall(rel, content), want),
 );
