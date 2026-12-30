@@ -7,18 +7,16 @@ import { COVERAGE_RANGE, coverageHint, eslintDirective, prettierIgnores } from '
 const require = createRequire(import.meta.url);
 const CHECKOUT = new URL('../../../..', import.meta.url);
 
-// The project's own typescript, which only a script or a tsconfig needs: the first parse loads it,
-// so a checkout with no node_modules still checks every other file.
+// The project's own typescript, which the first parse loads: an edit of a file that is no script
+// must not install node_modules.
 let ts;
 
 // The comments that tell a tool other than ESLint, Prettier or the coverage parser something,
 // rather than a reader.
 const MARKER =
   /^(@ts-|jscpd:ignore|gitleaks:allow|@vitest-environment\b|@jsx|[#@]__|\/\s*<reference\b|@vite-ignore|webpack[A-Z]|!)/;
-const QUOTED = /"(\\.|[^"\\])*"|'(\\.|[^'\\])*'/g;
 
-// The syntax tree and comments of a script, or of JSON as tsconfig.json holds it, with comments;
-// null when the file does not parse.
+// The syntax tree and comments of a script; null when it does not parse.
 export function parse(rel, lines) {
   const source = read(rel, lines);
   return source.parses ? source : null;
@@ -119,25 +117,8 @@ function blockBody(text) {
     .trim();
 }
 
-// The comments of a file whose comments start with `#`: a Makefile, YAML, an ignore file.
-export function hashComments(lines) {
-  return lines.flatMap((line, at) => {
-    const text = hashComment(line);
-    if (text === null) return [];
-    return [{ text, body: text.replace(/^#+\s?/, ''), start: at, end: at }];
-  });
-}
-
-function hashComment(line) {
-  // A `#` glued to the text before it is no comment in YAML or a recipe (`url: x.test/#frag`).
-  if (line.trimStart().startsWith('#')) return line.trim();
-  const match = /\s(#.*)$/.exec(line.replace(QUOTED, '""'));
-  return match ? match[1].trim() : null;
-}
-
-// A comment a tool reads. Of the files whose comments start with `#`, gitleaks alone reads one.
-export function isDirective(found) {
-  if (found.text.startsWith('#')) return found.text.includes('gitleaks:allow');
+// A comment a tool reads.
+function isDirective(found) {
   return (
     eslintDirective(found) !== null ||
     prettierIgnores(found) ||
@@ -145,10 +126,6 @@ export function isDirective(found) {
     COVERAGE_RANGE.test(found.text) ||
     MARKER.test(found.body)
   );
-}
-
-export function isPlain(found) {
-  return /^[a-z0-9]/i.test(found.body) && !isDirective(found);
 }
 
 // The words of the comment lines directly above a line, where a reason goes that does not fit on
