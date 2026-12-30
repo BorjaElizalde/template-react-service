@@ -156,13 +156,9 @@ test("pre-commit's gitleaks skips a secret given a reason on its line or in .git
 
 test("a commit runs the template's hooks and the project's own", () => {
   appendFileSync(join(project, '.pre-commit-config.yaml'), OWN_HOOK);
-  const app = readFileSync(join(project, 'src/app/App.tsx'), 'utf8')
-    .replace("double';\n", "double';\nimport { word } from '@app/word';\n")
-    .replace('<p>{double(21)}</p>', '<p>{`${word} ${String(double(21))}`}</p>');
   const word = (value) => `export const word = '${value}';\n`;
   const passed = commitOf(project, {
     '.pre-commit-config.yaml': readFileSync(join(project, '.pre-commit-config.yaml')),
-    'src/app/App.tsx': app,
     'src/app/word.ts': word('allowed'),
   });
   assert.ok(passed.ok, passed.output);

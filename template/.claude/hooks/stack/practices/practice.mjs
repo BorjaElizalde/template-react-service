@@ -37,7 +37,7 @@ export function reasonForm(text) {
 export const REASON_STEPS =
   'First stop and check whether skipping the check is really the only way. Read the current' +
   " documentation: the rule's page in the tool's docs (ESLint, typescript-eslint, TypeScript," +
-  ' Prettier, Vitest, Playwright, knip, jscpd) and the docs of any library involved; a newer' +
+  ' Prettier, Vitest, knip, jscpd) and the docs of any library involved; a newer' +
   ' version often adds a setting, an idiom or a typed API that makes the skip unnecessary. Then' +
   ' look for a cleaner approach: fix the code so the check passes, narrow the construct,' +
   " restructure, or use the idiom the rule's docs give as its fix. If one works, use it and drop" +
