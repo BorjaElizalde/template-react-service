@@ -149,6 +149,14 @@ const VIOLATIONS = {
     '/**\n * Doubles.\n * @param value the value\n */\n' +
       'export function twice(value: number): number {\n  return value * 2;\n}\n',
   ],
+  'src/app/ignored.ts': [
+    '@typescript-eslint/ban-ts-comment',
+    "// @ts-ignore\nexport const count: number = 'three';\n",
+  ],
+  'src/app/ready.ts': [
+    'react-service/skipped-checks',
+    '/* eslint-disable */\nexport function ready(): void {\n  console.log(1);\n}\n',
+  ],
   'src/app/Small.tsx': [
     'react-service/design-tokens',
     component('Small', "<p className='text-sm' />"),

@@ -15,19 +15,24 @@ paths:
 # Skipped checks
 
 - TypeScript's skipped checks are an ESLint directive (`eslint-disable-next-line`,
-  `eslint-disable-line`, `/* eslint-disable */`, or a rule set in `/* eslint ... */` to anything
-  but `"error"` alone; ESLint reads the last two only in a `/* */` comment), `@ts-expect-error`,
-  `@ts-nocheck`, `// prettier-ignore`, a coverage hint (`/* v8 ignore next */`, with `if`, `else`,
-  `file`, or `start` through `stop` in place of `next`, and `c8`, `istanbul` or `node:coverage` in
-  place of `v8`), a test that Vitest or Playwright skips, runs alone or expects to fail, and
+  `eslint-disable-line`, `/* eslint-disable */`, or a rule set in `/* eslint ... */`; ESLint reads
+  the last two only in a `/* */` comment), `@ts-expect-error`, `@ts-nocheck`,
+  `// prettier-ignore`, a coverage hint (`/* v8 ignore next */`, with `if`, `else`, `file`, or
+  `start` through `stop` in place of `next`, and `c8`, `istanbul` or `node:coverage` in place of
+  `v8`), a test that Vitest or Playwright skips, runs alone or expects to fail, and
   `// jscpd:ignore-start` through `// jscpd:ignore-end` around a copy. The docs to read first are
   those of ESLint, typescript-eslint, TypeScript, Prettier, Vitest, Playwright, knip and jscpd
+- Lint refuses each of these comments whose reason is missing or in another form, and an ESLint
+  directive that names no rule (`react-service/skipped-checks`). It cannot tell whether a reason
+  holds, and it reads no skipped test, no coverage hint outside a comment, no `gitleaks:allow` and
+  no config file. Never set `react-service/skipped-checks` in a `/* eslint ... */` comment: lint
+  cannot report the comment that switches it off
 - Vitest's `ignore next` skips the one node of code after it, whatever number follows it. Vitest
   reads no `ignore end`: an `ignore start` skips up to the next `ignore stop`, else to the end of
   the file. It reads `ignore start` anywhere on a line, in a string too, and the reason for one
   outside a comment goes on the comment lines above
-- Never write `@ts-ignore`: TypeScript reports an `@ts-expect-error` that hides no error, and
-  never an `@ts-ignore`, which then stays after its reason is gone
+- Lint bans `@ts-ignore`: TypeScript reports an `@ts-expect-error` that hides no error, and never
+  an `@ts-ignore`, which then stays after its reason is gone
 - An ESLint directive names its rules, and ESLint reads the reason after ` -- `. TypeScript, the
   coverage hints and jscpd read their directive with the reason after it; write a coverage hint's
   reason after ` -- ` too. Prettier reads `// prettier-ignore` only when it stands alone, so its

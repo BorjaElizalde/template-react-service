@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -74,39 +74,3 @@ test('make formatted-files runs the listing alone, with no install or build', ()
   const recipe = run('make', ['-n', '-s', '-C', project, 'formatted-files']);
   assert.match(recipe, /^node scripts\/held-files\.mjs [^\n]*--\n$/);
 });
-
-const SKIP = "// @ts-ignore\nexport const count: number = 'three';\n";
-
-test('the practices guard refuses an edit that skips a check with no reason', () => {
-  assert.equal(decisionOnAWrite(project, 'src/app/skip.ts', SKIP), 'deny');
-  assert.equal(decisionOnAWrite(project, 'src/app/plain.ts', FORMATTED), 'none');
-});
-
-test("in a worktree with no node_modules, the guard reads with the main checkout's", () => {
-  withWorktree(project, (checkout) => {
-    assert.equal(decisionOnAWrite(checkout, 'src/app/skip.ts', SKIP), 'deny');
-    assert.ok(!existsSync(join(checkout, 'node_modules')));
-  });
-});
-
-test('in a clone with no node_modules, the guard installs them to check a script, and not a Makefile', () => {
-  const commented = '# The dev server.\ndev:\n\tvite\n';
-  assert.equal(decisionOnAWrite(clone, 'Makefile', commented), 'none');
-  assert.ok(!existsSync(join(clone, 'node_modules')));
-  assert.equal(decisionOnAWrite(clone, 'src/app/skip.ts', SKIP), 'deny');
-  assert.ok(existsSync(join(clone, 'node_modules/.package-lock.json')));
-});
-
-// The answer of the guard settings.json runs before a Write, as Claude Code runs it.
-function decisionOnAWrite(checkout, file, content) {
-  const settings = JSON.parse(readFileSync(join(checkout, '.claude/settings.json'), 'utf8'));
-  const commands = settings.hooks.PreToolUse.flatMap((entry) => entry.hooks).map(
-    (hook) => hook.command,
-  );
-  const guard = commands.find((command) => command.includes('practices/guard.sh'));
-  const write = { tool_input: { file_path: join(checkout, file), content } };
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: checkout };
-  const answer = run('sh', ['-c', guard], { input: JSON.stringify(write), env });
-  if (!answer.trim()) return 'none';
-  return JSON.parse(answer).hookSpecificOutput.permissionDecision;
-}

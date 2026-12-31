@@ -1,5 +1,7 @@
 // From the react-service template: change the template, not this copy.
 // The react-service ESLint plugin: the rules eslint.base.js turns on beside the published ones.
+import skippedChecks from './skipped-checks.js';
+
 const reactService = {
   rules: {
     // User-facing copy belongs in a locale catalog. eslint.base.js leaves this rule off: a project
@@ -248,6 +250,7 @@ const reactService = {
         };
       },
     },
+    'skipped-checks': skippedChecks,
     // Mechanical half of the design-system rule in .claude/rules/: no lint rule can pick a token.
     'design-tokens': {
       meta: {
