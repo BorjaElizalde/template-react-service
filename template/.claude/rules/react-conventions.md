@@ -30,7 +30,7 @@ rules and in review: never approximate one with a lint rule that guesses.
   user's locale, or a constant when the app has one language. Lint bans a locale written in the
   call and a `toLocale*` call with no locale
 - Do not add `useMemo` or `useCallback` for speed. Keep one only where stable identity is a
-  contract, and say the contract beside it
+  contract
 - Responsive design takes the lightest technique that works: mobile-first CSS, then a container
   query, then one render branch. Read the viewport only in a seam, with `useIsMobile()`, and name
   a mobile-only composition `*Mobile.tsx` (`react-service/mobile-import-discipline`). Never mount

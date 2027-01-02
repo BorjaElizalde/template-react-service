@@ -12,8 +12,7 @@ paths:
 - Do not add `useMemo` or `useCallback` for speed: in a project that builds with React Compiler,
   the compiler memoizes, and in any project a measured slow render comes before a manual fix
 - Keep manual memoization when stable identity is part of a contract a reader can observe: an
-  effect dependency, a subscription, an imperative library, or a consumer that requires it. Say
-  that contract in a comment beside the hook
+  effect dependency, a subscription, an imperative library, or a consumer that requires it
 - Correctness must not depend on memoization otherwise. A callback that needs stable identity
   only to stop an effect from looping shows that the effect has the wrong dependency or the wrong
   task
@@ -24,13 +23,10 @@ paths:
 
 ## Comments and doc comments
 
-- The comment rules in `.claude/rules/` hold for TypeScript: a comment says only what the code
-  cannot show, and never restates a signature
-- No `@param`, `@returns` or `@return` tag (`react-service/comment-discipline`): the signature
-  already gives the names and types. What a tag would add, such as a unit or an edge case, goes in
-  the description
-- A doc comment is one line, unless the edge cases need more
-- Never leave commented-out code: git keeps the history
+- Write no doc comment (`/** */`), TypeScript's docstring: an app's code has no reader outside it
+- ESLint's `no-empty` passes an empty `catch` that holds a comment. Write no such comment: handle
+  the error, or skip the check with its reason, in `// eslint-disable-next-line no-empty` above
+  `} catch {}`
 
 ## Components and structure
 
